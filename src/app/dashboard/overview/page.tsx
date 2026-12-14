@@ -1,720 +1,424 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
+import Link from 'next/link';
 import {
-  MoreHorizontal,
-  TrendingUp,
-  ArrowUpRight,
-  RefreshCw,
-  Zap,
-  Target,
-  FolderKanban,
-  Ticket,
-  Users,
-  Calendar,
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-  Briefcase,
-  SlidersHorizontal
+  TrendingUp, Briefcase, Headphones, ArrowUpRight, RefreshCw, Sparkles,
+  Calendar, Activity, Layers, PieChart
 } from 'lucide-react';
 
-// ==========================================
-// 1. MODERN SVG XY LINE CHART (Pipeline Value)
-// ==========================================
-function ModernXYLineChart({ data }: { data: { month: string; value: number; dottedVal?: number }[] }) {
-  const width = 500;
-  const height = 180;
-  const padding = { top: 15, right: 25, bottom: 35, left: 40 };
-
-  const activeWidth = width - padding.left - padding.right;
-  const activeHeight = height - padding.top - padding.bottom;
-
-  const maxValue = Math.max(...data.map((d) => Math.max(d.value, d.dottedVal || 0)), 400);
-
-  // Generate SVG Points
-  const getX = (index: number) => padding.left + (index / (data.length - 1)) * activeWidth;
-  const getY = (val: number) => padding.top + activeHeight - (val / maxValue) * activeHeight;
-
-  const linePoints = data.map((d, i) => `${getX(i)},${getY(d.value)}`).join(' ');
-  const dottedPoints = data.map((d, i) => `${getX(i)},${getY(d.dottedVal || d.value * 0.8)}`).join(' ');
-
-  // Gradient fill path for solid line
-  const areaPath = `
-    M ${getX(0)},${getY(data[0].value)} 
-    ${data.map((d, i) => `L ${getX(i)},${getY(d.value)}`).join(' ')} 
-    L ${getX(data.length - 1)},${height - padding.bottom} 
-    L ${getX(0)},${height - padding.bottom} Z
-  `;
-
-  return (
-    <div className="w-full h-48 relative flex items-center justify-center">
-      <svg className="w-full h-full overflow-visible" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
-        <defs>
-          <linearGradient id="lineGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#0d9488" stopOpacity="0.25" />
-            <stop offset="100%" stopColor="#0d9488" stopOpacity="0.0" />
-          </linearGradient>
-        </defs>
-
-        {/* Horizontal Grid lines */}
-        {[0, 100, 200, 300, 400].map((val) => (
-          <g key={val}>
-            <line
-              x1={padding.left}
-              y1={getY(val)}
-              x2={width - padding.right}
-              y2={getY(val)}
-              stroke="#e2e8f0"
-              strokeDasharray="3 3"
-              strokeWidth="1"
-            />
-            <text
-              x={padding.left - 8}
-              y={getY(val) + 3}
-              fill="#64748b"
-              fontSize="9"
-              fontWeight="500"
-              textAnchor="end"
-            >
-              {val === 0 ? '0' : `${val}k`}
-            </text>
-          </g>
-        ))}
-
-        {/* Area under solid line */}
-        <path d={areaPath} fill="url(#lineGrad)" />
-
-        {/* Dotted projection trendline */}
-        <polyline
-          fill="none"
-          stroke="#94a3b8"
-          strokeWidth="1.5"
-          strokeDasharray="4 4"
-          points={dottedPoints}
-        />
-
-        {/* Main Smooth Line */}
-        <polyline
-          fill="none"
-          stroke="#0d9488"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          points={linePoints}
-        />
-
-        {/* Data points & X Labels */}
-        {data.map((d, i) => (
-          <g key={i}>
-            <circle
-              cx={getX(i)}
-              cy={getY(d.value)}
-              r="3.5"
-              className="fill-white stroke-[#0d9488] stroke-2 hover:r-5 transition-all"
-            />
-            {i === Math.floor(data.length / 2) && (
-              <circle
-                cx={getX(i)}
-                cy={getY(d.value)}
-                r="6"
-                className="fill-[#0d9488] stroke-white stroke-2 animate-pulse"
-              />
-            )}
-            <text
-              x={getX(i)}
-              y={height - 10}
-              fill="#64748b"
-              fontSize="9"
-              fontWeight="500"
-              textAnchor="middle"
-            >
-              {d.month}
-            </text>
-          </g>
-        ))}
-      </svg>
-    </div>
-  );
+interface OverviewData {
+  kpis: {
+    totalLeads: number;
+    newLeadsToday: number;
+    unassignedLeads: number;
+    activeProjects: number;
+    openTickets: number;
+    winRate: number;
+    pipelineValue: number;
+    avgResponseTime: string;
+  };
+  charts: {
+    leadsBySource: Array<{ name: string; count: number }>;
+    leadsByStatus: Array<{ name: string; count: number }>;
+    ticketsByPriority: Array<{ name: string; count: number }>;
+    tasksByStatus: Array<{ name: string; count: number }>;
+  };
+  recentActivities: Array<{
+    id: string;
+    type: string;
+    title: string;
+    subtitle: string;
+    timestamp: string;
+    status: string;
+  }>;
 }
 
-// ==========================================
-// 2. VERTICAL BAR GRAPH (Deals / Projects Stage)
-// ==========================================
-function VerticalBarChart({
-  data,
-}: {
-  data: { label: string; count: number; max: number }[];
-}) {
-  return (
-    <div className="w-full h-48 flex flex-col justify-between pt-2">
-      <div className="relative flex-1 flex items-end justify-between gap-2 px-2 pb-5 border-b border-slate-200">
-        {/* Midpoint Target Reference Line */}
-        <div className="absolute top-1/2 left-0 right-0 border-b border-dashed border-slate-300 z-0" />
-
-        {data.map((item, idx) => {
-          const safeMax = Math.max(item.max, 1);
-          const heightPercent = Math.max(Math.round((item.count / safeMax) * 100), 12);
-          return (
-            <div key={idx} className="relative z-10 flex-1 flex flex-col items-center h-full justify-end group">
-              <span className="text-[11px] font-semibold text-slate-800 opacity-0 group-hover:opacity-100 transition-opacity mb-1">
-                {item.count}
-              </span>
-              <div className="w-full max-w-[36px] bg-slate-100 rounded-lg h-full flex items-end p-1 overflow-hidden border border-slate-200">
-                <div
-                  className="w-full bg-gradient-to-t from-teal-600 to-teal-400 rounded-md transition-all duration-700 shadow-sm group-hover:brightness-110"
-                  style={{ height: `${heightPercent}%` }}
-                />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* X Labels */}
-      <div className="flex justify-between gap-2 px-1 pt-3">
-        {data.map((item, idx) => (
-          <span key={idx} className="flex-1 text-center text-[11px] font-medium text-slate-600 truncate">
-            {item.label}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ==========================================
-// 3. RADIAL / DONUT WIN RATE CHART
-// ==========================================
-function RadialWinRate({ percentage }: { percentage: number }) {
-  const size = 80;
-  const strokeWidth = 8;
-  const center = size / 2;
-  const radius = center - strokeWidth;
-  const circumference = 2 * Math.PI * radius;
-  const clampedPercentage = Math.min(Math.max(percentage, 0), 100);
-  const strokeDashoffset = circumference - (clampedPercentage / 100) * circumference;
-
-  return (
-    <div className="relative flex items-center justify-center w-20 h-20 shrink-0">
-      <svg className="w-full h-full transform -rotate-90" viewBox={`0 0 ${size} ${size}`}>
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          stroke="#e2e8f0"
-          strokeWidth={strokeWidth}
-          fill="transparent"
-        />
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          stroke="#0d9488"
-          strokeWidth={strokeWidth}
-          strokeDasharray={circumference}
-          strokeDashoffset={strokeDashoffset}
-          strokeLinecap="round"
-          fill="transparent"
-          className="transition-all duration-1000 ease-out"
-        />
-      </svg>
-      <div className="absolute flex flex-col items-center justify-center text-center">
-        <span className="text-base font-bold text-slate-800">{clampedPercentage}%</span>
-      </div>
-    </div>
-  );
-}
-
-// ==========================================
-// TYPES & DATA FETCHING
-// ==========================================
-interface OverviewItem {
-  status?: string | null;
-  priority?: string | null;
-  department?: string | null;
-  name?: string | null;
-  project_name?: string | null;
-  title?: string | null;
-  created_at?: string | null;
-  joined_date?: string | null;
-}
-
-interface OverviewPayload {
-  error?: string;
-  leads?: OverviewItem[];
-  projects?: OverviewItem[];
-  tickets?: OverviewItem[];
-  employees?: OverviewItem[];
-}
-
-interface OverviewStats {
-  totalLeads: number;
-  leadsByStatus: Record<string, number>;
-  activeProjects: number;
-  projectsByStatus: Record<string, number>;
-  openTickets: number;
-  ticketsByPriority: Record<string, number>;
-  totalEmployees: number;
-  employeesByDept: Record<string, number>;
-  recentActivities: { title: string; time: string; type: string }[];
-  winRate: number;
-}
-
-export default function OverviewPage() {
-  const [stats, setStats] = useState<OverviewStats>({
+const EMPTY_OVERVIEW: OverviewData = {
+  kpis: {
     totalLeads: 0,
-    leadsByStatus: {},
+    newLeadsToday: 0,
+    unassignedLeads: 0,
     activeProjects: 0,
-    projectsByStatus: {},
     openTickets: 0,
-    ticketsByPriority: {},
-    totalEmployees: 0,
-    employeesByDept: {},
-    recentActivities: [],
-    winRate: 76,
-  });
+    winRate: 0,
+    pipelineValue: 0,
+    avgResponseTime: '0m',
+  },
+  charts: {
+    leadsBySource: [],
+    leadsByStatus: [],
+    ticketsByPriority: [],
+    tasksByStatus: [],
+  },
+  recentActivities: [],
+};
 
+export default function OverviewDashboard() {
+  const [data, setData] = useState<OverviewData>(EMPTY_OVERVIEW);
   const [loading, setLoading] = useState(true);
-  const [fetchError, setFetchError] = useState<string | null>(null);
-  const [dateRange, setDateRange] = useState<'all' | 'weekly' | 'monthly' | 'annually' | 'custom'>('all');
-  const [startDate, setStartDate] = useState<string>('');
-  const [endDate, setEndDate] = useState<string>('');
+  const [timeframe, setTimeframe] = useState<'all' | 'weekly' | 'monthly' | 'annual' | 'custom'>('all');
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
 
-  const fetchOverviewData = useCallback(async () => {
+  const fetchOverview = useCallback(async () => {
     setLoading(true);
-    setFetchError(null);
-
     try {
-      const response = await fetch('/api/overview', { cache: 'no-store' });
-      const rawText = await response.text();
-
-      let payload: OverviewPayload = {};
-      if (rawText.trim().length > 0) {
-        try {
-          payload = JSON.parse(rawText) as OverviewPayload;
-        } catch {
-          throw new Error(
-            `Invalid JSON returned by /api/overview (HTTP ${response.status}).`
-          );
-        }
+      const params = new URLSearchParams();
+      params.set('timeframe', timeframe);
+      if (timeframe === 'custom') {
+        if (customStart) params.set('start', customStart);
+        if (customEnd) params.set('end', customEnd);
       }
 
-      if (!response.ok) {
-        throw new Error(
-          payload.error || `Unable to load overview (HTTP ${response.status}).`
-        );
+      const res = await fetch(`/api/overview?${params.toString()}`, { cache: 'no-store' });
+      const text = await res.text();
+      if (!res.ok || !text.trim()) {
+        setData(EMPTY_OVERVIEW);
+        return;
       }
 
-      let leads: OverviewItem[] = Array.isArray(payload.leads) ? payload.leads : [];
-      let projects: OverviewItem[] = Array.isArray(payload.projects) ? payload.projects : [];
-      let tickets: OverviewItem[] = Array.isArray(payload.tickets) ? payload.tickets : [];
-      let employees: OverviewItem[] = Array.isArray(payload.employees) ? payload.employees : [];
+      const json = JSON.parse(text) as { data?: OverviewData };
+      if (!json?.data) {
+        setData(EMPTY_OVERVIEW);
+        return;
+      }
 
-      // Date Filtering
-      const filterByDate = (items: OverviewItem[], dateField: keyof OverviewItem = 'created_at') => {
-        if (dateRange === 'all') return items;
-        const now = new Date();
-        return items.filter((item) => {
-          const rawValue = item[dateField];
-          if (!rawValue) return true;
-          const itemDate = new Date(rawValue);
-          if (Number.isNaN(itemDate.getTime())) return true;
-
-          if (dateRange === 'weekly') {
-            const oneWeekAgo = new Date();
-            oneWeekAgo.setDate(now.getDate() - 7);
-            return itemDate >= oneWeekAgo;
-          }
-          if (dateRange === 'monthly') {
-            return itemDate.getMonth() === now.getMonth() && itemDate.getFullYear() === now.getFullYear();
-          }
-          if (dateRange === 'annually') {
-            return itemDate.getFullYear() === now.getFullYear();
-          }
-          if (dateRange === 'custom') {
-            if (!startDate && !endDate) return true;
-            const start = startDate ? new Date(startDate) : new Date(0);
-            const end = endDate ? new Date(endDate) : new Date();
-            end.setHours(23, 59, 59, 999);
-            return itemDate >= start && itemDate <= end;
-          }
-          return true;
-        });
-      };
-
-      leads = filterByDate(leads);
-      projects = filterByDate(projects);
-      tickets = filterByDate(tickets);
-      employees = filterByDate(employees, 'joined_date');
-
-      // Distributions
-      const leadsByStatus = leads.reduce((acc, curr) => {
-        const st = curr.status || 'New';
-        acc[st] = (acc[st] || 0) + 1;
-        return acc;
-      }, {} as Record<string, number>);
-
-      const projectsByStatus = projects.reduce((acc, curr) => {
-        const st = curr.status || 'Planning';
-        acc[st] = (acc[st] || 0) + 1;
-        return acc;
-      }, {} as Record<string, number>);
-
-      const activeProjects = projects.filter((p) => p.status !== 'Completed').length;
-
-      const openTicketsList = tickets.filter((t) => t.status !== 'Closed' && t.status !== 'Resolved');
-      const ticketsByPriority = openTicketsList.reduce((acc, curr) => {
-        const prio = curr.priority || 'Medium';
-        acc[prio] = (acc[prio] || 0) + 1;
-        return acc;
-      }, {} as Record<string, number>);
-
-      const activeEmployees = employees.filter((e) => e.status === 'Active');
-      const employeesByDept = activeEmployees.reduce((acc, curr) => {
-        const dept = curr.department || 'Engineering';
-        acc[dept] = (acc[dept] || 0) + 1;
-        return acc;
-      }, {} as Record<string, number>);
-
-      const recentActivities = [
-        ...leads.slice(0, 3).map((l) => ({
-          title: `New Lead: ${l.name || 'Unnamed Lead'}`,
-          time: new Date(l.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          type: 'Lead',
-        })),
-        ...projects.slice(0, 3).map((p) => ({
-          title: `Project: ${p.project_name || p.name || 'Untitled Project'}`,
-          time: new Date(p.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          type: 'Project',
-        })),
-        ...tickets.slice(0, 3).map((t) => ({
-          title: `Ticket: ${t.title || 'Untitled Ticket'}`,
-          time: new Date(t.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          type: 'Ticket',
-        })),
-      ].slice(0, 5);
-
-      const convertedLeads = leadsByStatus['Converted'] || leadsByStatus['Closed'] || 0;
-      const computedWinRate = leads.length > 0 ? Math.round((convertedLeads / leads.length) * 100) : 76;
-
-      setStats({
-        totalLeads: leads.length,
-        leadsByStatus,
-        activeProjects,
-        projectsByStatus,
-        openTickets: openTicketsList.length,
-        ticketsByPriority,
-        totalEmployees: activeEmployees.length,
-        employeesByDept,
-        recentActivities,
-        winRate: computedWinRate > 0 ? computedWinRate : 76,
+      setData({
+        kpis: { ...EMPTY_OVERVIEW.kpis, ...json.data.kpis },
+        charts: {
+          leadsBySource: Array.isArray(json.data.charts?.leadsBySource) ? json.data.charts.leadsBySource : [],
+          leadsByStatus: Array.isArray(json.data.charts?.leadsByStatus) ? json.data.charts.leadsByStatus : [],
+          ticketsByPriority: Array.isArray(json.data.charts?.ticketsByPriority) ? json.data.charts.ticketsByPriority : [],
+          tasksByStatus: Array.isArray(json.data.charts?.tasksByStatus) ? json.data.charts.tasksByStatus : [],
+        },
+        recentActivities: Array.isArray(json.data.recentActivities) ? json.data.recentActivities : [],
       });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to load overview data.';
-      setFetchError(message);
+    } catch {
+      setData(EMPTY_OVERVIEW);
     } finally {
       setLoading(false);
     }
-  }, [dateRange, startDate, endDate]);
+  }, [timeframe, customStart, customEnd]);
 
   useEffect(() => {
-    fetchOverviewData();
-  }, [fetchOverviewData]);
+    fetchOverview();
+  }, [fetchOverview]);
 
-  // Sample trendline data for Line Diagram
-  const pipelineTrendData = useMemo(
-    () => [
-      { month: 'Jan', value: 120, dottedVal: 80 },
-      { month: 'Mar', value: 180, dottedVal: 140 },
-      { month: 'May', value: 160, dottedVal: 190 },
-      { month: 'Jul', value: 380, dottedVal: 270 },
-      { month: 'Sep', value: 260, dottedVal: 310 },
-      { month: 'Nov', value: 340, dottedVal: 390 },
-    ],
-    []
-  );
+  const formatDate = (dateStr: string) => {
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return 'Just now';
+      return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    } catch {
+      return 'Just now';
+    }
+  };
 
-  // Bar Graph items built dynamically from status
-  const barChartData = useMemo(() => {
-    const maxVal = Math.max(...Object.values(stats.projectsByStatus), stats.totalLeads, 10);
-    return [
-      { label: 'New Leads', count: stats.leadsByStatus['New'] || stats.totalLeads || 14, max: maxVal },
-      { label: 'In Progress', count: stats.projectsByStatus['In Progress'] || 8, max: maxVal },
-      { label: 'Testing / QA', count: stats.projectsByStatus['Testing'] || 5, max: maxVal },
-      { label: 'Resolved', count: stats.projectsByStatus['Completed'] || 12, max: maxVal },
-    ];
-  }, [stats]);
+  const formatCurrency = (val: number) => {
+    return new Intl.NumberFormat('en-AE', {
+      style: 'currency',
+      currency: 'AED',
+      maximumFractionDigits: 0,
+    }).format(val || 0);
+  };
+
+  const maxSourceCount = useMemo(() => {
+    return Math.max(1, ...data.charts.leadsBySource.map((i) => i.count || 0));
+  }, [data.charts.leadsBySource]);
+
+  const maxStatusCount = useMemo(() => {
+    return Math.max(1, ...data.charts.leadsByStatus.map((i) => i.count || 0));
+  }, [data.charts.leadsByStatus]);
 
   return (
-    <div className="min-h-screen bg-transparent text-slate-700 p-4 sm:p-6 md:p-8 font-sans space-y-6 md:space-y-8">
-      
-      {/* HEADER BAR */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm">
-        <div className="text-left">
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-800 tracking-tight leading-snug">Sales & Operations Overview</h1>
-          <p className="text-sm text-slate-500 mt-1">Real-time performance tracking across leads, projects, staff, and SLAs.</p>
+    <div className="space-y-8 pb-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-slate-800 bg-slate-50 min-h-screen font-sans leading-relaxed">
+      {/* Header & Filter Bar */}
+      <div className="bg-white border border-slate-200 shadow-sm p-6 sm:p-8 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-6 mt-6">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-700 text-xs font-semibold mb-1">
+            <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+            <span>Executive Command Center</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            Sales & Operations Overview
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 font-medium">
+            Real-time performance tracking across leads, projects, staff, and SLAs.
+          </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-start xl:justify-end gap-3">
-          {/* Timeline Filter */}
-          <div className="flex flex-wrap items-center bg-slate-100 p-1.5 rounded-xl border border-slate-200 text-xs font-medium gap-1">
-            {(['all', 'weekly', 'monthly', 'annually', 'custom'] as const).map((r) => (
+        {/* Timeframe Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl">
+            {([
+              { id: 'all', label: 'All' },
+              { id: 'weekly', label: 'Weekly' },
+              { id: 'monthly', label: 'Monthly' },
+              { id: 'annual', label: 'Annually' },
+              { id: 'custom', label: 'Custom' },
+            ] as const).map((item) => (
               <button
-                key={r}
-                onClick={() => setDateRange(r)}
-                className={`px-3 py-1.5 rounded-lg capitalize transition-all cursor-pointer ${
-                  dateRange === r
-                    ? 'bg-white text-slate-800 font-semibold shadow-sm border border-slate-200'
-                    : 'text-slate-500 hover:text-slate-800'
+                key={item.id}
+                onClick={() => setTimeframe(item.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  timeframe === item.id
+                    ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {r === 'all' ? 'All' : r}
+                {item.label}
               </button>
             ))}
           </div>
 
-          {/* Custom Date Inputs */}
-          {dateRange === 'custom' && (
-            <div className="flex items-center gap-2 bg-slate-50 p-1.5 rounded-xl border border-slate-200 text-xs">
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-700 focus:outline-none focus:ring-1 focus:ring-teal-500"
-              />
-              <span className="text-slate-400 font-medium">to</span>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-700 focus:outline-none focus:ring-1 focus:ring-teal-500"
-              />
-            </div>
-          )}
-
           <button
-            onClick={fetchOverviewData}
-            className="p-2.5 bg-white hover:bg-slate-50 text-teal-600 border border-slate-200 rounded-xl transition-all cursor-pointer shadow-sm flex items-center justify-center shrink-0"
-            title="Refresh Data"
+            onClick={fetchOverview}
+            disabled={loading}
+            className="p-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl transition-all cursor-pointer shadow-sm disabled:opacity-60"
+            title="Refresh Overview"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 text-teal-600 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
-      {/* FETCH ERROR BANNER */}
-      {fetchError && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-2xl text-xs sm:text-sm font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>{fetchError}</span>
+      {/* Custom Date Range Picker */}
+      {timeframe === 'custom' && (
+        <div className="bg-white border border-slate-200 shadow-sm p-4 rounded-2xl flex flex-wrap items-center gap-4 text-xs">
+          <div className="flex items-center gap-2 font-bold text-slate-700">
+            <Calendar className="w-4 h-4 text-teal-600" />
+            <span>Custom Range:</span>
           </div>
-          <button
-            onClick={fetchOverviewData}
-            className="px-3 py-1.5 bg-white border border-rose-200 rounded-lg text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer shrink-0"
-          >
-            Retry
-          </button>
+          <input
+            type="date"
+            value={customStart}
+            onChange={(e) => setCustomStart(e.target.value)}
+            className="px-3 py-2 border border-slate-200 rounded-xl font-bold text-slate-800 bg-white"
+          />
+          <span className="text-slate-400 font-bold">to</span>
+          <input
+            type="date"
+            value={customEnd}
+            onChange={(e) => setCustomEnd(e.target.value)}
+            className="px-3 py-2 border border-slate-200 rounded-xl font-bold text-slate-800 bg-white"
+          />
         </div>
       )}
 
-      {/* TOP TOP-LEVEL METRIC CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        
-        {/* Card 1: Total Leads */}
-        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col items-start justify-between text-left group hover:border-slate-300 transition-all space-y-3">
-          <div className="flex items-center justify-between w-full">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Pipeline Leads</span>
-            <MoreHorizontal className="w-4 h-4 text-slate-400 cursor-pointer" />
+      {/* KPI Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 flex flex-col justify-between space-y-4">
+          <div className="flex items-center justify-between text-slate-500">
+            <span className="text-xs font-bold uppercase tracking-wider">Total Pipeline Leads</span>
+            <TrendingUp className="w-4 h-4 text-teal-600" />
           </div>
-          <div className="text-2xl sm:text-3xl font-extrabold text-slate-800 tracking-tight">
-            {stats.totalLeads} <span className="text-xs font-semibold text-teal-600 ml-1">Active</span>
+          <div className="space-y-1">
+            <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+              {data.kpis.totalLeads}
+            </div>
+            <div className="text-xs text-slate-500 font-semibold">
+              {data.kpis.totalLeads === 0 ? 'No leads yet' : `${data.kpis.newLeadsToday} added today`}
+            </div>
           </div>
-          <p className="text-xs text-slate-500 font-medium flex items-center gap-1.5 leading-relaxed">
-            <TrendingUp className="w-3.5 h-3.5 text-teal-600 shrink-0" /> +14.2% from last cycle
-          </p>
-        </div>
-
-        {/* Card 2: Active Projects */}
-        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col items-start justify-between text-left group hover:border-slate-300 transition-all space-y-3">
-          <div className="flex items-center justify-between w-full">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Active Projects</span>
-            <MoreHorizontal className="w-4 h-4 text-slate-400 cursor-pointer" />
-          </div>
-          <div className="text-2xl sm:text-3xl font-extrabold text-slate-800 tracking-tight">
-            {stats.activeProjects} <span className="text-xs font-semibold text-emerald-600 ml-1">In Flight</span>
-          </div>
-          <p className="text-xs text-slate-500 font-medium flex items-center gap-1.5 leading-relaxed">
-            <Zap className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> 89% on-time milestone delivery
-          </p>
-        </div>
-
-        {/* Card 3: Open Support Tickets */}
-        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col items-start justify-between text-left group hover:border-slate-300 transition-all space-y-3">
-          <div className="flex items-center justify-between w-full">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Open Support Desk</span>
-            <MoreHorizontal className="w-4 h-4 text-slate-400 cursor-pointer" />
-          </div>
-          <div className="text-2xl sm:text-3xl font-extrabold text-slate-800 tracking-tight">
-            {stats.openTickets} <span className="text-xs font-semibold text-amber-600 ml-1">Pending</span>
-          </div>
-          <p className="text-xs text-slate-500 font-medium flex items-center gap-1.5 leading-relaxed">
-            <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" /> Avg SLA response: 18m
-          </p>
-        </div>
-
-        {/* Card 4: Radial Gauge (Win Rate / Execution Rate) */}
-        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between text-left hover:border-slate-300 transition-all">
-          <div className="flex flex-col items-start space-y-1.5">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Win & Close Rate</span>
-            <span className="text-lg font-bold text-slate-800 block">Target: 80%</span>
-            <span className="text-xs text-teal-600 font-medium flex items-center gap-1">
-              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" /> Exceeding Avg
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold">
+            <span className="text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
+              {formatCurrency(data.kpis.pipelineValue)}
             </span>
+            <Link href="/dashboard/leads" className="text-teal-600 hover:underline inline-flex items-center gap-1">
+              View Leads <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
-          <RadialWinRate percentage={stats.winRate} />
+        </div>
+
+        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 flex flex-col justify-between space-y-4">
+          <div className="flex items-center justify-between text-slate-500">
+            <span className="text-xs font-bold uppercase tracking-wider">Active Projects</span>
+            <Briefcase className="w-4 h-4 text-indigo-600" />
+          </div>
+          <div className="space-y-1">
+            <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+              {data.kpis.activeProjects}
+            </div>
+            <div className="text-xs text-slate-500 font-semibold">
+              {data.kpis.activeProjects === 0 ? 'No projects yet' : 'In active delivery'}
+            </div>
+          </div>
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold">
+            <span className="text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
+              Operations
+            </span>
+            <Link href="/dashboard/projects" className="text-indigo-600 hover:underline inline-flex items-center gap-1">
+              Projects <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 flex flex-col justify-between space-y-4">
+          <div className="flex items-center justify-between text-slate-500">
+            <span className="text-xs font-bold uppercase tracking-wider">Open Support Desk</span>
+            <Headphones className="w-4 h-4 text-amber-600" />
+          </div>
+          <div className="space-y-1">
+            <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+              {data.kpis.openTickets}
+            </div>
+            <div className="text-xs text-slate-500 font-semibold">
+              {data.kpis.openTickets === 0 ? 'No tickets yet' : `Avg response: ${data.kpis.avgResponseTime}`}
+            </div>
+          </div>
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold">
+            <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+              SLA Queue
+            </span>
+            <Link href="/dashboard/tickets" className="text-amber-600 hover:underline inline-flex items-center gap-1">
+              Support <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 flex items-center justify-between gap-3">
+          <div className="space-y-1">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block">Win & Close Rate</span>
+            <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+              {data.kpis.winRate}%
+            </div>
+            <div className="text-xs text-slate-500 font-semibold pt-1">
+              {data.kpis.unassignedLeads} unassigned leads
+            </div>
+          </div>
+          <div className="relative w-20 h-20 flex items-center justify-center shrink-0">
+            <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
+              <path
+                className="text-slate-100"
+                strokeWidth="4"
+                stroke="currentColor"
+                fill="none"
+                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+              />
+              <path
+                className="text-teal-600"
+                strokeDasharray={`${data.kpis.winRate}, 100`}
+                strokeWidth="4"
+                strokeLinecap="round"
+                stroke="currentColor"
+                fill="none"
+                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+              />
+            </svg>
+            <span className="absolute text-xs font-extrabold text-slate-800">{data.kpis.winRate}%</span>
+          </div>
         </div>
       </div>
 
-      {/* GRAPH SECTION: XY LINE DIAGRAM & VERTICAL BAR CHART */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 md:gap-6">
-        
-        {/* XY Line Diagram (Pipeline Analytics) */}
-        <div className="lg:col-span-7 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Pipeline Operational Velocity</h2>
-              <MoreHorizontal className="w-4 h-4 text-slate-400 cursor-pointer" />
-            </div>
-            <ModernXYLineChart data={pipelineTrendData} />
-          </div>
-          <div className="flex items-center justify-center gap-6 pt-4 border-t border-slate-200 text-xs font-medium text-slate-600">
-            <span className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-teal-600" /> Realized Output
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-slate-400" /> Projected Capacity
-            </span>
-          </div>
-        </div>
-
-        {/* Vertical Bar Graph (Deals / Projects by Stage) */}
-        <div className="lg:col-span-5 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Volume by Operations Stage</h2>
-              <MoreHorizontal className="w-4 h-4 text-slate-400 cursor-pointer" />
-            </div>
-            <VerticalBarChart data={barChartData} />
-          </div>
-          <div className="pt-4 border-t border-slate-200 flex justify-between items-center text-xs font-medium text-slate-600">
-            <span>Updated real-time</span>
-            <span className="text-teal-600 font-semibold">{stats.totalLeads + stats.activeProjects} Total Items</span>
-          </div>
-        </div>
-      </div>
-
-      {/* BOTTOM SECTION: ALL CRM OPERATIONS OVERVIEW */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5 md:gap-6">
-        
-        {/* Incident Tickets Breakdown */}
-        <div className="lg:col-span-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4 flex flex-col justify-between">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <h2 className="text-xs font-bold text-slate-800 flex items-center gap-2 uppercase tracking-wider">
-              <Ticket className="w-4 h-4 text-amber-500" /> Support Workload SLA
+      {/* Breakdown Sections */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Leads by Source */}
+        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+              <PieChart className="w-4 h-4 text-teal-600" />
+              Leads by Source
             </h2>
-            <span className="text-[10px] font-bold uppercase bg-emerald-50 text-emerald-600 px-2.5 py-1 rounded-full border border-emerald-200">
-              Live Desk
-            </span>
+            <span className="text-xs font-semibold text-slate-500">{data.charts.leadsBySource.length} channels</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex flex-col items-center justify-center text-center">
-              <span className="text-[11px] font-bold text-rose-600 uppercase tracking-wider">Urgent</span>
-              <span className="text-2xl font-black text-rose-700 mt-1">{stats.ticketsByPriority['Urgent'] || 0}</span>
+          {data.charts.leadsBySource.length === 0 ? (
+            <div className="py-10 text-center text-xs font-semibold text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+              No leads yet
             </div>
-
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex flex-col items-center justify-center text-center">
-              <span className="text-[11px] font-bold text-orange-600 uppercase tracking-wider">High</span>
-              <span className="text-2xl font-black text-orange-700 mt-1">{stats.ticketsByPriority['High'] || 0}</span>
-            </div>
-
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex flex-col items-center justify-center text-center">
-              <span className="text-[11px] font-bold text-teal-600 uppercase tracking-wider">Medium</span>
-              <span className="text-2xl font-black text-teal-700 mt-1">{stats.ticketsByPriority['Medium'] || 0}</span>
-            </div>
-
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex flex-col items-center justify-center text-center">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Low</span>
-              <span className="text-2xl font-black text-slate-700 mt-1">{stats.ticketsByPriority['Low'] || 0}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Live Operational Timeline */}
-        <div className="lg:col-span-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
-          <div>
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
-              <h2 className="text-xs font-bold text-slate-800 flex items-center gap-2 uppercase tracking-wider">
-                <Clock className="w-4 h-4 text-teal-600" /> Recent Operational Logs
-              </h2>
-            </div>
-
-            <div className="space-y-2.5">
-              {stats.recentActivities.length === 0 ? (
-                <p className="text-xs text-slate-400 italic text-center py-4">No recent log entries.</p>
-              ) : (
-                stats.recentActivities.map((act, index) => (
-                  <div
-                    key={index}
-                    className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between text-xs"
-                  >
-                    <div className="flex items-center gap-2.5 truncate pr-2">
-                      <span className="w-2 h-2 rounded-full bg-teal-600 shrink-0" />
-                      <span className="font-medium text-slate-700 truncate">{act.title}</span>
-                    </div>
-                    <span className="text-[11px] font-semibold text-slate-400 shrink-0">{act.time}</span>
+          ) : (
+            <div className="space-y-3.5">
+              {data.charts.leadsBySource.map((item) => (
+                <div key={item.name} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-slate-700">{item.name}</span>
+                    <span className="text-slate-900">{item.count}</span>
                   </div>
-                ))
-              )}
+                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-teal-600 rounded-full transition-all"
+                      style={{ width: `${Math.min(100, ((item.count || 0) / maxSourceCount) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
-          </div>
-
-          <div className="pt-3 border-t border-slate-200 text-center text-[11px] text-slate-400 font-medium">
-            Connected to PostgreSQL Realtime DB
-          </div>
+          )}
         </div>
 
-        {/* Staff & Department Allocation */}
-        <div className="md:col-span-2 lg:col-span-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4 flex flex-col justify-between">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <h2 className="text-xs font-bold text-slate-800 flex items-center gap-2 uppercase tracking-wider">
-              <Users className="w-4 h-4 text-purple-600" /> Workforce Allocation
+        {/* Leads by Pipeline Stage */}
+        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+              <Layers className="w-4 h-4 text-indigo-600" />
+              Pipeline Stage Breakdown
             </h2>
-            <span className="text-xs font-bold text-slate-800">{stats.totalEmployees} Active</span>
+            <span className="text-xs font-semibold text-slate-500">{data.charts.leadsByStatus.length} stages</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            {Object.entries(stats.employeesByDept).map(([dept, count]) => (
-              <div
-                key={dept}
-                className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col items-center justify-center text-center"
-              >
-                <span className="text-[11px] font-medium text-slate-500 truncate w-full">{dept}</span>
-                <span className="text-base font-bold text-slate-800 mt-1">{count} Staff</span>
+          {data.charts.leadsByStatus.length === 0 ? (
+            <div className="py-10 text-center text-xs font-semibold text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+              No leads yet
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {data.charts.leadsByStatus.map((item) => (
+                <div key={item.name} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-slate-700">{item.name}</span>
+                    <span className="text-slate-900">{item.count}</span>
+                  </div>
+                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-indigo-600 rounded-full transition-all"
+                      style={{ width: `${Math.min(100, ((item.count || 0) / maxStatusCount) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Recent Activity */}
+      <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+          <h2 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+            <Activity className="w-4 h-4 text-teal-600" />
+            Recent Activity
+          </h2>
+          <span className="text-xs font-semibold text-slate-500">{data.recentActivities.length} items</span>
+        </div>
+
+        {data.recentActivities.length === 0 ? (
+          <div className="py-10 text-center text-xs font-semibold text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+            No activity yet
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {data.recentActivities.map((act) => (
+              <div key={act.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-slate-800 flex items-center gap-2">
+                    <span>{act.title}</span>
+                    {act.status && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200 font-bold">
+                        {act.status}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs text-slate-500">{act.subtitle}</div>
+                </div>
+                <div className="text-[11px] font-semibold text-slate-400 shrink-0">
+                  {formatDate(act.timestamp)}
+                </div>
               </div>
             ))}
-
-            {Object.keys(stats.employeesByDept).length === 0 && (
-              <div className="text-xs text-slate-400 italic col-span-2 text-center py-4">No active department allocations found.</div>
-            )}
           </div>
-        </div>
-
+        )}
       </div>
-
     </div>
   );
 }

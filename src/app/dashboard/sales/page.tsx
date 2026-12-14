@@ -1,13 +1,192 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-type Lead = {id:string;name:string;company?:string;email:string;status:string;sales_notes?:string;sales_pipeline_stage?:string;follow_up_date?:string|null;call_scheduled_at?:string|null;assigned_sales_id?:string|null;conversion_probability?:number};
-type Employee = {id:string;first_name:string;last_name:string};
-const stages=['Qualification','Discovery','Proposal','Negotiation','Closed Won','Closed Lost'];
-const statuses=['Assigned','Contacted','Follow-up','Qualified','Converted','Disqualified'];
-export default function SalesDashboard(){const [leads,setLeads]=useState<Lead[]>([]),[employees,setEmployees]=useState<Employee[]>([]),[filter,setFilter]=useState<'all'|'today'>('all'),[loading,setLoading]=useState(true),[saving,setSaving]=useState('');
- const load=async()=>{setLoading(true);const q=filter==='today'?'&today=true':'';const [l,e]=await Promise.all([fetch('/api/department/leads?department=Sales'+q),fetch('/api/department/employees?department=Sales')]);const lj=await l.json(),ej=await e.json();setLeads(lj.data??[]);setEmployees(ej.data??[]);setLoading(false)};useEffect(()=>{load()},[filter]);
- const save=async(id:string,extra:Record<string,unknown>)=>{setSaving(id);const r=await fetch('/api/department/leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({leadId:id,action:'sales_update',...extra})});if(!r.ok){const j=await r.json();alert(j.error||'Update failed')}setSaving('');load()};
- const tasks=useMemo(()=>leads.filter(l=>l.call_scheduled_at||l.follow_up_date),[leads]);
- return <main className="p-6 space-y-6"><header><h1 className="text-2xl font-extrabold">Sales Pipeline</h1><p className="text-sm text-slate-500">Transferred high-conversion leads, ownership, pipeline activity and daily follow-ups.</p></header><div className="flex gap-2"><button onClick={()=>setFilter('all')} className={`px-4 py-2 rounded-lg text-xs font-bold ${filter==='all'?'bg-teal-600 text-white':'bg-white border'}`}>All opportunities</button><button onClick={()=>setFilter('today')} className={`px-4 py-2 rounded-lg text-xs font-bold ${filter==='today'?'bg-teal-600 text-white':'bg-white border'}`}>Today’s tasks</button><span className="ml-auto text-sm text-slate-500">{tasks.length} scheduled</span></div><section className="grid md:grid-cols-4 gap-3">{stages.map(stage=><div key={stage} className="bg-white border rounded-xl p-4"><b className="text-sm">{stage}</b><div className="text-2xl font-extrabold mt-2">{leads.filter(l=>(l.sales_pipeline_stage??'Qualification')===stage).length}</div></div>)}</section><section className="bg-white border rounded-2xl overflow-hidden">{loading?<div className="p-6">Loading…</div>:leads.length===0?<div className="p-10 text-center text-slate-500">No transferred leads match this filter.</div>:<div className="divide-y">{leads.map(l=><article key={l.id} className="p-5 space-y-3"><div className="flex justify-between"><div><h2 className="font-bold">{l.name} <span className="font-normal text-slate-500">{l.company}</span></h2><p className="text-xs text-slate-500">{l.email} · Conversion probability {l.conversion_probability??0}%</p></div><span className="text-xs px-2 py-1 rounded-full bg-teal-50 text-teal-700">{l.status}</span></div><div className="grid md:grid-cols-5 gap-2"><select defaultValue={l.assigned_sales_id??''} onChange={async e=>{const r=await fetch('/api/department/leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({leadId:l.id,action:'sales_assign',employeeId:e.target.value||null})});if(!r.ok){const j=await r.json();alert(j.error||'Only the Sales lead can assign employees')}load()}} className="border rounded-lg p-2 text-xs"><option value="">Assign sales employee</option>{employees.map(e=><option key={e.id} value={e.id}>{e.first_name} {e.last_name}</option>)}</select><select defaultValue={l.sales_pipeline_stage??'Qualification'} onChange={e=>save(l.id,{salesPipelineStage:e.target.value})} className="border rounded-lg p-2 text-xs">{stages.map(s=><option key={s}>{s}</option>)}</select><select defaultValue={l.status} onChange={e=>save(l.id,{status:e.target.value})} className="border rounded-lg p-2 text-xs">{statuses.map(s=><option key={s}>{s}</option>)}</select><input defaultValue={l.follow_up_date?new Date(l.follow_up_date).toISOString().slice(0,16):''} type="datetime-local" className="border rounded-lg p-2 text-xs" onBlur={e=>save(l.id,{followUpDate:e.target.value?new Date(e.target.value).toISOString():null})}/><input defaultValue={l.call_scheduled_at?new Date(l.call_scheduled_at).toISOString().slice(0,16):''} type="datetime-local" className="border rounded-lg p-2 text-xs" onBlur={e=>save(l.id,{callScheduledAt:e.target.value?new Date(e.target.value).toISOString():null})}/></div><div className="grid md:grid-cols-[1fr_240px] gap-2"><textarea defaultValue={l.sales_notes??''} placeholder="Customer conversation, objections, next steps and call notes" className="w-full border rounded-lg p-3 text-sm" onBlur={e=>save(l.id,{notes:e.target.value})}/><input placeholder="Next action" className="border rounded-lg p-3 text-sm" onBlur={e=>save(l.id,{nextAction:e.target.value})}/></div>{saving===l.id&&<span className="text-xs text-slate-500">Saving…</span>}</article>)}</div>}</section></main>;
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  TrendingUp, CheckCircle2, Clock, RefreshCw, Search, Calendar
+} from 'lucide-react';
+
+interface OpportunityLead {
+  id: string;
+  name?: string;
+  fullName?: string;
+  company?: string;
+  stage?: string;
+  status?: string;
+  value?: number;
+  estimatedValue?: number;
+  ownerName?: string;
+  followUpDate?: string;
+}
+
+export default function SalesPage() {
+  const [opportunities, setOpportunities] = useState<OpportunityLead[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeView, setActiveView] = useState<'opportunities' | 'tasks'>('opportunities');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const loadSalesData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/leads', { cache: 'no-store' });
+      if (!res.ok) {
+        setOpportunities([]);
+        return;
+      }
+      const json = await res.json();
+      const list = Array.isArray(json?.data)
+        ? json.data
+        : Array.isArray(json?.leads)
+        ? json.leads
+        : Array.isArray(json)
+        ? json
+        : [];
+      setOpportunities(list);
+    } catch {
+      setOpportunities([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSalesData();
+  }, [loadSalesData]);
+
+  const countStage = (names: string[]) =>
+    opportunities.filter((item) => {
+      const s = (item.stage || item.status || '').toUpperCase().replace(/\s+/g, '_');
+      return names.some((n) => s.includes(n));
+    }).length;
+
+  const qualificationCount = countStage(['QUALIFICATION', 'QUALIFIED']);
+  const discoveryCount = countStage(['DISCOVERY']);
+  const proposalCount = countStage(['PROPOSAL']);
+  const negotiationCount = countStage(['NEGOTIATION']);
+  const closedWonCount = countStage(['CLOSED_WON', 'WON']);
+  const closedLostCount = countStage(['CLOSED_LOST', 'LOST']);
+
+  const filteredItems = opportunities.filter((item) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const name = (item.fullName || item.name || '').toLowerCase();
+    const company = (item.company || '').toLowerCase();
+    return name.includes(q) || company.includes(q);
+  });
+
+  return (
+    <div className="space-y-8 pb-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-slate-800 bg-slate-50 min-h-screen font-sans leading-relaxed">
+      {/* Header */}
+      <div className="bg-white border border-slate-200 shadow-sm p-6 sm:p-8 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-6 mt-6">
+        <div className="space-y-1">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            Sales Pipeline
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 font-medium">
+            Transferred high-conversion leads, ownership, pipeline activity and daily follow-ups.
+          </p>
+        </div>
+
+        <button
+          onClick={loadSalesData}
+          disabled={loading}
+          className="px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all cursor-pointer shadow-sm disabled:opacity-60 self-start lg:self-auto"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 text-teal-600 ${loading ? 'animate-spin' : ''}`} />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {/* View Switcher & Scheduled Count */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setActiveView('opportunities')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeView === 'opportunities'
+                ? 'bg-teal-600 text-white shadow-sm'
+                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            All opportunities
+          </button>
+          <button
+            onClick={() => setActiveView('tasks')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeView === 'tasks'
+                ? 'bg-teal-600 text-white shadow-sm'
+                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            Today&apos;s tasks
+          </button>
+        </div>
+
+        <span className="text-xs font-semibold text-slate-500">0 scheduled</span>
+      </div>
+
+      {/* Stage Counters Row 1 */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-2">
+          <div className="text-xs font-bold text-slate-700">Qualification</div>
+          <div className="text-2xl sm:text-3xl font-extrabold text-slate-900">{qualificationCount}</div>
+        </div>
+
+        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-2">
+          <div className="text-xs font-bold text-slate-700">Discovery</div>
+          <div className="text-2xl sm:text-3xl font-extrabold text-slate-900">{discoveryCount}</div>
+        </div>
+
+        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-2">
+          <div className="text-xs font-bold text-slate-700">Proposal</div>
+          <div className="text-2xl sm:text-3xl font-extrabold text-slate-900">{proposalCount}</div>
+        </div>
+
+        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-2">
+          <div className="text-xs font-bold text-slate-700">Negotiation</div>
+          <div className="text-2xl sm:text-3xl font-extrabold text-slate-900">{negotiationCount}</div>
+        </div>
+      </div>
+
+      {/* Stage Counters Row 2 */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-2">
+          <div className="text-xs font-bold text-slate-700">Closed Won</div>
+          <div className="text-2xl sm:text-3xl font-extrabold text-slate-900">{closedWonCount}</div>
+        </div>
+
+        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-2">
+          <div className="text-xs font-bold text-slate-700">Closed Lost</div>
+          <div className="text-2xl sm:text-3xl font-extrabold text-slate-900">{closedLostCount}</div>
+        </div>
+      </div>
+
+      {/* Pipeline List Card */}
+      <div className="bg-white border border-slate-200 shadow-sm rounded-2xl overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-xs font-semibold text-slate-500">Loading...</div>
+        ) : filteredItems.length === 0 ? (
+          <div className="p-8 text-xs font-semibold text-slate-500">
+            {activeView === 'tasks' ? 'No tasks scheduled today' : 'No opportunities yet'}
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {filteredItems.map((opp) => (
+              <div
+                key={opp.id}
+                className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+              >
+                <div>
+                  <div className="font-bold text-slate-900">{opp.fullName || opp.name || 'Opportunity'}</div>
+                  <div className="text-[11px] text-slate-500">{opp.company || 'Direct Client'}</div>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200 self-start sm:self-auto">
+                  {opp.stage || opp.status || 'QUALIFICATION'}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }

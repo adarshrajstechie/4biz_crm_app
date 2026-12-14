@@ -118,6 +118,31 @@ interface ActivityEntry {
   employee?: { id: string; first_name?: string; last_name?: string; email?: string } | null;
 }
 
+async function parseResponseJson<T>(response: Response): Promise<{ ok: boolean; data: T | null; error?: string }> {
+  const rawText = await response.text();
+  if (!rawText.trim()) {
+    return {
+      ok: response.ok,
+      data: null,
+      error: response.ok ? undefined : `Empty response from server (HTTP ${response.status}).`,
+    };
+  }
+  try {
+    const parsed = JSON.parse(rawText) as T & { error?: string };
+    return {
+      ok: response.ok,
+      data: parsed,
+      error: response.ok ? undefined : parsed?.error || `Request failed (HTTP ${response.status}).`,
+    };
+  } catch {
+    return {
+      ok: false,
+      data: null,
+      error: `Invalid JSON response from server (HTTP ${response.status}).`,
+    };
+  }
+}
+
 export default function LeadsModule() {
   const [activeTab, setActiveTab] = useState<'details' | 'pipeline' | 'automation' | 'archive'>('details');
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -213,11 +238,14 @@ export default function LeadsModule() {
     try {
       const url = includeArchived ? '/api/leads?includeArchived=true' : '/api/leads';
       const response = await fetch(url, { cache: 'no-store' });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || 'Unable to load leads');
-      setLeads(payload.data || []);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to load leads.');
+      const parsed = await parseResponseJson<{ data?: Lead[]; error?: string }>(response);
+      if (!parsed.ok) {
+        setLeads([]);
+        return;
+      }
+      setLeads(Array.isArray(parsed.data?.data) ? parsed.data.data : []);
+    } catch {
+      setLeads([]);
     } finally {
       setLoading(false);
     }
@@ -232,14 +260,21 @@ export default function LeadsModule() {
       try {
         const sessionResponse = await fetch('/api/session', { cache: 'no-store' });
         if (!sessionResponse.ok) return;
-        const session = await sessionResponse.json();
+        const sessionParsed = await parseResponseJson<{
+          isAdmin?: boolean;
+          department?: string;
+          userRole?: string;
+        }>(sessionResponse);
+        if (!sessionParsed.ok || !sessionParsed.data) return;
+
+        const session = sessionParsed.data;
         const canAssign = Boolean(
           session.isAdmin ||
-            (session.department === 'Marketing' && ['Admin', 'DeptHead'].includes(session.userRole))
+            (session.department === 'Marketing' && ['Admin', 'DeptHead'].includes(session.userRole || ''))
         );
         const manager = Boolean(
           session.isAdmin ||
-            ['Admin', 'DeptHead', 'Manager', 'SuperAdmin'].includes(session.userRole)
+            ['Admin', 'DeptHead', 'Manager', 'SuperAdmin'].includes(session.userRole || '')
         );
         setCanAssignMarketing(canAssign);
         setCanManage(manager);
@@ -249,8 +284,12 @@ export default function LeadsModule() {
             '/api/department/employees?department=Marketing&role=employee',
             { cache: 'no-store' }
           );
-          const payload = await employeesResponse.json();
-          if (employeesResponse.ok) setMarketingEmployees(payload.data || []);
+          const employeesParsed = await parseResponseJson<{
+            data?: Array<{ id: string; first_name?: string; last_name?: string; email?: string; user_role?: string }>;
+          }>(employeesResponse);
+          if (employeesParsed.ok && employeesParsed.data) {
+            setMarketingEmployees(Array.isArray(employeesParsed.data.data) ? employeesParsed.data.data : []);
+          }
         }
       } catch (err) {
         console.error('Unable to load access:', err);
@@ -338,7 +377,6 @@ export default function LeadsModule() {
 
   const metrics = useMemo(() => {
     const todayStr = new Date().toDateString();
-    const nowTs = new Date().getTime();
 
     let newToday = 0;
     let unassigned = 0;
@@ -421,21 +459,24 @@ export default function LeadsModule() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(editingLead ? { ...payload, id: editingLead.id } : payload),
       });
-      const result = await response.json();
-      
-      if (!response.ok) {
-        if (response.status === 409 && result.duplicates) {
+      const parsed = await parseResponseJson<{ data?: Lead; duplicates?: unknown[]; error?: string }>(response);
+
+      if (!parsed.ok) {
+        if (response.status === 409 && parsed.data?.duplicates) {
           setErrorMessage('Potential duplicate detected. Review duplicates before saving.');
           return;
         }
-        setErrorMessage(result.error || 'Unable to save lead.');
+        setErrorMessage(parsed.error || 'Unable to save lead.');
         return;
       }
-      
-      if (editingLead) {
-        setLeads(leads.map((l) => (l.id === editingLead.id ? result.data : l)));
-      } else {
-        setLeads([result.data, ...leads]);
+
+      const savedData = parsed.data?.data;
+      if (savedData) {
+        if (editingLead) {
+          setLeads(leads.map((l) => (l.id === editingLead.id ? savedData : l)));
+        } else {
+          setLeads([savedData, ...leads]);
+        }
       }
       closeModal();
     } catch (err) {
@@ -524,12 +565,15 @@ export default function LeadsModule() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, status }),
       });
-      const result = await response.json();
-      if (!response.ok) {
-        setErrorMessage(result.error || 'Status update failed.');
+      const parsed = await parseResponseJson<{ data?: Lead; error?: string }>(response);
+      if (!parsed.ok) {
+        setErrorMessage(parsed.error || 'Status update failed.');
         return;
       }
-      setLeads(leads.map((l) => (l.id === id ? result.data : l)));
+      if (parsed.data?.data) {
+        const updatedLead = parsed.data.data;
+        setLeads(leads.map((l) => (l.id === id ? updatedLead : l)));
+      }
     } catch (err) {
       console.error(err);
       setErrorMessage('Status update failed.');
@@ -546,12 +590,15 @@ export default function LeadsModule() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ leadId, marketingEmployeeId }),
       });
-      const result = await response.json();
-      if (!response.ok) {
-        setErrorMessage(result.error || 'Lead assignment failed.');
+      const parsed = await parseResponseJson<{ data?: Lead; error?: string }>(response);
+      if (!parsed.ok) {
+        setErrorMessage(parsed.error || 'Lead assignment failed.');
         return;
       }
-      setLeads((current) => current.map((lead) => (lead.id === leadId ? result.data : lead)));
+      if (parsed.data?.data) {
+        const updatedLead = parsed.data.data;
+        setLeads((current) => current.map((lead) => (lead.id === leadId ? updatedLead : lead)));
+      }
     } catch (err) {
       console.error(err);
       setErrorMessage('Unable to assign this lead right now.');
@@ -570,12 +617,15 @@ export default function LeadsModule() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, action: 'archive', reason }),
       });
-      const result = await response.json();
-      if (!response.ok) {
-        setErrorMessage(result.error || 'Archive failed.');
+      const parsed = await parseResponseJson<{ data?: Lead; error?: string }>(response);
+      if (!parsed.ok) {
+        setErrorMessage(parsed.error || 'Archive failed.');
         return;
       }
-      setLeads(leads.map((l) => (l.id === id ? result.data : l)));
+      if (parsed.data?.data) {
+        const updatedLead = parsed.data.data;
+        setLeads(leads.map((l) => (l.id === id ? updatedLead : l)));
+      }
     } catch (err) {
       console.error(err);
       setErrorMessage('Archive failed.');
@@ -590,12 +640,15 @@ export default function LeadsModule() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, action: 'unarchive' }),
       });
-      const result = await response.json();
-      if (!response.ok) {
-        setErrorMessage(result.error || 'Unarchive failed.');
+      const parsed = await parseResponseJson<{ data?: Lead; error?: string }>(response);
+      if (!parsed.ok) {
+        setErrorMessage(parsed.error || 'Unarchive failed.');
         return;
       }
-      setLeads(leads.map((l) => (l.id === id ? result.data : l)));
+      if (parsed.data?.data) {
+        const updatedLead = parsed.data.data;
+        setLeads(leads.map((l) => (l.id === id ? updatedLead : l)));
+      }
     } catch (err) {
       console.error(err);
       setErrorMessage('Unarchive failed.');
@@ -613,12 +666,13 @@ export default function LeadsModule() {
       if (lead.mobile_number) params.set('phone', lead.mobile_number);
       if (lead.company) params.set('company', lead.company);
       const response = await fetch(`/api/leads/duplicates?${params.toString()}`, { cache: 'no-store' });
-      const result = await response.json();
-      if (!response.ok) {
-        setErrorMessage(result.error || 'Unable to load duplicates.');
+      const parsed = await parseResponseJson<{ data?: DuplicateCandidate[]; error?: string }>(response);
+      if (!parsed.ok) {
+        setErrorMessage(parsed.error || 'Unable to load duplicates.');
         return;
       }
-      setDuplicateCandidates((result.data || []).filter((d: DuplicateCandidate) => d.id !== lead.id));
+      const candidates = Array.isArray(parsed.data?.data) ? parsed.data.data : [];
+      setDuplicateCandidates(candidates.filter((d) => d.id !== lead.id));
     } catch (err) {
       console.error(err);
       setErrorMessage('Unable to load duplicates.');
@@ -635,12 +689,15 @@ export default function LeadsModule() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ primaryId, duplicateId }),
       });
-      const result = await response.json();
-      if (!response.ok) {
-        setErrorMessage(result.error || 'Merge failed.');
+      const parsed = await parseResponseJson<{ data?: Lead; error?: string }>(response);
+      if (!parsed.ok) {
+        setErrorMessage(parsed.error || 'Merge failed.');
         return;
       }
-      setLeads((current) => current.map((l) => (l.id === primaryId ? result.data : l)));
+      if (parsed.data?.data) {
+        const mergedLead = parsed.data.data;
+        setLeads((current) => current.map((l) => (l.id === primaryId ? mergedLead : l)));
+      }
       setDuplicateFor(null);
       setDuplicateCandidates([]);
       await fetchData(activeTab === 'archive');
@@ -658,12 +715,12 @@ export default function LeadsModule() {
     setActivityLoading(true);
     try {
       const response = await fetch(`/api/leads/${lead.id}/activity`, { cache: 'no-store' });
-      const result = await response.json();
-      if (!response.ok) {
-        setErrorMessage(result.error || 'Unable to load activity.');
+      const parsed = await parseResponseJson<{ activities?: ActivityEntry[]; error?: string }>(response);
+      if (!parsed.ok) {
+        setErrorMessage(parsed.error || 'Unable to load activity.');
         return;
       }
-      setActivityEntries(result.activities || []);
+      setActivityEntries(Array.isArray(parsed.data?.activities) ? parsed.data.activities : []);
     } catch (err) {
       console.error(err);
       setErrorMessage('Unable to load activity.');
@@ -713,7 +770,7 @@ export default function LeadsModule() {
 
   return (
     <div className="w-full max-w-7xl mx-auto space-y-8 font-sans pb-20 px-4 sm:px-6 lg:px-8 text-slate-800 bg-slate-50 min-h-screen leading-relaxed">
-      {/* Global Error Banner */}
+      {/* Action Error Banner */}
       {errorMessage && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -761,7 +818,9 @@ export default function LeadsModule() {
               <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight leading-none">
                 {metrics.totalLeads}
               </div>
-              <div className="text-xs text-slate-500 font-semibold leading-relaxed">Active database records</div>
+              <div className="text-xs text-slate-500 font-semibold leading-relaxed">
+                {metrics.totalLeads === 0 ? 'No leads yet' : 'Active database records'}
+              </div>
             </div>
             <div className="flex items-end gap-1.5 h-12 px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200 shrink-0">
               <div className="w-1.5 h-[40%] bg-teal-200 rounded-t-sm"></div>
@@ -1114,7 +1173,7 @@ export default function LeadsModule() {
                 <div className="space-y-4 flex-1 overflow-y-auto max-h-[600px] pr-1">
                   {stageLeads.length === 0 ? (
                     <div className="text-xs text-slate-400 font-semibold italic text-center py-10 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                      No leads in stage
+                      No leads yet
                     </div>
                   ) : (
                     stageLeads.map((lead) => (
@@ -1227,30 +1286,36 @@ export default function LeadsModule() {
             </p>
           </div>
 
-          <div className="divide-y divide-slate-100">
-            {filteredLeads.map((lead) => (
-              <div key={lead.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1.5">
-                  <div className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                    {lead.name}
-                    <span className="text-[10px] bg-teal-50 text-teal-700 px-2 py-0.5 rounded-full font-bold border border-teal-200">
-                      {lead.status}
-                    </span>
+          {filteredLeads.length === 0 ? (
+            <div className="p-10 text-center text-slate-500 text-sm font-semibold bg-slate-50 rounded-xl border border-dashed border-slate-200">
+              No leads yet
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {filteredLeads.map((lead) => (
+                <div key={lead.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="font-bold text-slate-800 text-sm flex items-center gap-2">
+                      {lead.name}
+                      <span className="text-[10px] bg-teal-50 text-teal-700 px-2 py-0.5 rounded-full font-bold border border-teal-200">
+                        {lead.status}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-500 font-semibold leading-relaxed">
+                      Company: <strong className="text-slate-800">{lead.company || 'N/A'}</strong> | Source:{' '}
+                      <strong className="text-slate-800">{lead.source || 'Website'}</strong>
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-500 font-semibold leading-relaxed">
-                    Company: <strong className="text-slate-800">{lead.company || 'N/A'}</strong> | Source:{' '}
-                    <strong className="text-slate-800">{lead.source || 'Website'}</strong>
-                  </div>
+                  <button
+                    onClick={() => alert(`Automated follow-up triggered for ${lead.name}`)}
+                    className="bg-slate-50 hover:bg-teal-600 hover:text-white text-teal-700 font-extrabold text-xs px-4 py-2.5 rounded-xl transition-all border border-slate-200 cursor-pointer shrink-0 w-full sm:w-auto text-center"
+                  >
+                    Trigger Follow-up Task
+                  </button>
                 </div>
-                <button
-                  onClick={() => alert(`Automated follow-up triggered for ${lead.name}`)}
-                  className="bg-slate-50 hover:bg-teal-600 hover:text-white text-teal-700 font-extrabold text-xs px-4 py-2.5 rounded-xl transition-all border border-slate-200 cursor-pointer shrink-0 w-full sm:w-auto text-center"
-                >
-                  Trigger Follow-up Task
-                </button>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1266,7 +1331,7 @@ export default function LeadsModule() {
           {loading ? (
             <div className="p-12 text-center text-slate-500 text-sm font-semibold">Loading archive…</div>
           ) : filteredLeads.length === 0 ? (
-            <div className="p-12 text-center text-slate-500 text-sm font-semibold">No archived leads.</div>
+            <div className="p-12 text-center text-slate-500 text-sm font-semibold">No leads yet</div>
           ) : (
             <div className="divide-y">
               {filteredLeads.map((lead) => (
@@ -1316,7 +1381,7 @@ export default function LeadsModule() {
             <div className="p-12 text-center text-slate-500 text-sm font-semibold">Loading CRM records...</div>
           ) : filteredLeads.length === 0 ? (
             <div className="p-12 text-center text-slate-500 text-sm font-semibold">
-              No leads matched your criteria.
+              No leads yet
             </div>
           ) : (
             <div>

@@ -1,658 +1,393 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import {
-  Users, UserPlus, Shield, CheckCircle2, XCircle, Search, RefreshCw,
-  Edit3, KeyRound, X, Trash2, Building2, Mail, Phone, Lock, Check
+  Users, UserPlus, Shield, CheckCircle2, Search, RefreshCw, Edit3,
+  KeyRound, X, Trash2, Mail, Phone, Building2,
 } from 'lucide-react';
+
+type AccessRole = 'Employee' | 'DeptHead' | 'SuperAdmin';
+type Department = 'HR' | 'Finance' | 'Marketing' | 'Sales' | 'Operations';
 
 interface UserRecord {
   id: string;
+  first_name: string;
+  last_name: string;
   name: string;
   email: string;
-  phone?: string;
+  phone: string | null;
+  department: string | null;
+  department_type: string;
   role: string;
-  department?: string;
-  status?: string;
-  isActive?: boolean;
-  createdAt?: string;
+  user_role: AccessRole;
+  status: string;
+  created_at?: string;
 }
+
+const departments: Department[] = ['Sales', 'Marketing', 'Operations', 'HR', 'Finance'];
+const displayRole = (role: string) => role === 'DeptHead' ? 'Department Lead' : role === 'SuperAdmin' ? 'Super Admin' : 'Employee';
+const isActive = (user: UserRecord) => user.status === 'Active';
 
 export default function UsersPage() {
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
-  const [statusNotice, setStatusNotice] = useState('');
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
 
-  // Create modal
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newEmail, setNewEmail] = useState('');
-  const [newPhone, setNewPhone] = useState('');
-  const [newRole, setNewRole] = useState('EMPLOYEE');
-  const [newDepartment, setNewDepartment] = useState('Sales');
-  const [newPassword, setNewPassword] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [department, setDepartment] = useState<Department>('Sales');
+  const [accessRole, setAccessRole] = useState<AccessRole>('Employee');
+  const [password, setPassword] = useState('');
 
-  // Edit modal
-  const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
-  const [editName, setEditName] = useState('');
+  const [editing, setEditing] = useState<UserRecord | null>(null);
+  const [editFirstName, setEditFirstName] = useState('');
+  const [editLastName, setEditLastName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
   const [editPhone, setEditPhone] = useState('');
-  const [editRole, setEditRole] = useState('EMPLOYEE');
-  const [editDepartment, setEditDepartment] = useState('');
+  const [editDepartment, setEditDepartment] = useState<Department>('Sales');
+  const [editAccessRole, setEditAccessRole] = useState<AccessRole>('Employee');
   const [editActive, setEditActive] = useState(true);
-  const [savingEdit, setSavingEdit] = useState(false);
 
-  // Password reset modal
-  const [resetUser, setResetUser] = useState<UserRecord | null>(null);
-  const [resetPassword, setResetPassword] = useState('');
-  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordUser, setPasswordUser] = useState<UserRecord | null>(null);
+  const [newPassword, setNewPassword] = useState('');
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
-      const res = await fetch('/api/users', { cache: 'no-store' });
-      if (!res.ok) {
-        setUsers([]);
-        return;
-      }
-      const json = await res.json();
-      const list = Array.isArray(json?.data)
-        ? json.data
-        : Array.isArray(json?.users)
-        ? json.users
-        : Array.isArray(json)
-        ? json
-        : [];
-      setUsers(list);
-    } catch {
-      setUsers([]);
+      const response = await fetch('/api/users', { cache: 'no-store' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Unable to load users.');
+      setUsers(Array.isArray(result.data) ? result.data : []);
+      setIsAdmin(Boolean(result.currentUser?.isAdmin));
+      setCurrentUserId(result.currentUser?.id ?? null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load users.');
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    loadUsers();
-  }, [loadUsers]);
+  useEffect(() => { void loadUsers(); }, [loadUsers]);
 
-  const isUserActive = (u: UserRecord) => {
-    if (typeof u.isActive === 'boolean') return u.isActive;
-    if (u.status) return u.status.toUpperCase() === 'ACTIVE';
-    return true;
+  const filteredUsers = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return users.filter((user) => {
+      const matchesDepartment = departmentFilter === 'ALL' || user.department_type === departmentFilter;
+      const searchable = [user.name, user.email, user.department_type, displayRole(user.user_role)]
+        .join(' ')
+        .toLowerCase();
+      return matchesDepartment && (!query || searchable.includes(query));
+    });
+  }, [users, search, departmentFilter]);
+
+  const resetCreateForm = () => {
+    setFirstName('');
+    setLastName('');
+    setEmail('');
+    setPhone('');
+    setDepartment('Sales');
+    setAccessRole('Employee');
+    setPassword('');
   };
 
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newName.trim() || !newEmail.trim()) return;
-    setCreating(true);
-    setStatusNotice('');
+  const createUser = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    setNotice('');
     try {
-      const res = await fetch('/api/users', {
+      const response = await fetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: newName.trim(),
-          email: newEmail.trim(),
-          phone: newPhone.trim() || undefined,
-          role: newRole,
-          department: newDepartment,
-          password: newPassword || undefined,
+          first_name: firstName.trim(),
+          last_name: lastName.trim(),
+          email: email.trim().toLowerCase(),
+          phone: phone.trim() || null,
+          department,
+          department_type: department,
+          user_role: accessRole,
+          role: accessRole === 'SuperAdmin' ? 'Admin' : accessRole === 'DeptHead' ? 'Manager' : 'Sales',
+          password,
         }),
       });
-      if (res.ok) {
-        setShowCreateModal(false);
-        setNewName('');
-        setNewEmail('');
-        setNewPhone('');
-        setNewPassword('');
-        setStatusNotice('Employee added.');
-        await loadUsers();
-      } else {
-        setStatusNotice('Unable to add employee right now.');
-      }
-    } catch {
-      setStatusNotice('Unable to add employee right now.');
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Unable to create employee.');
+      setShowCreate(false);
+      resetCreateForm();
+      setNotice('Employee account created successfully.');
+      await loadUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create employee.');
     } finally {
-      setCreating(false);
+      setSaving(false);
     }
   };
 
-  const openEditModal = (u: UserRecord) => {
-    setEditingUser(u);
-    setEditName(u.name || '');
-    setEditPhone(u.phone || '');
-    setEditRole(u.role || 'EMPLOYEE');
-    setEditDepartment(u.department || 'Sales');
-    setEditActive(isUserActive(u));
+  const openEdit = (user: UserRecord) => {
+    setEditing(user);
+    setEditFirstName(user.first_name);
+    setEditLastName(user.last_name);
+    setEditEmail(user.email);
+    setEditPhone(user.phone || '');
+    setEditDepartment((departments.includes(user.department_type as Department) ? user.department_type : 'Sales') as Department);
+    setEditAccessRole(user.user_role);
+    setEditActive(isActive(user));
+    setError('');
   };
 
-  const handleSaveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingUser) return;
-    setSavingEdit(true);
-    setStatusNotice('');
+  const saveEdit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editing) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
     try {
-      const res = await fetch(`/api/users/${editingUser.id}`, {
+      const response = await fetch('/api/users', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: editName.trim(),
-          phone: editPhone.trim() || undefined,
-          role: editRole,
+          id: editing.id,
+          first_name: editFirstName.trim(),
+          last_name: editLastName.trim(),
+          email: editEmail.trim().toLowerCase(),
+          phone: editPhone.trim() || null,
           department: editDepartment,
-          isActive: editActive,
-          status: editActive ? 'ACTIVE' : 'INACTIVE',
+          department_type: editDepartment,
+          user_role: editAccessRole,
+          role: editAccessRole === 'SuperAdmin' ? 'Admin' : editAccessRole === 'DeptHead' ? 'Manager' : 'Sales',
+          status: editActive ? 'Active' : 'Terminated',
         }),
       });
-      if (res.ok) {
-        setEditingUser(null);
-        setStatusNotice('Employee details updated.');
-        await loadUsers();
-      } else {
-        setStatusNotice('Unable to update employee right now.');
-      }
-    } catch {
-      setStatusNotice('Unable to update employee right now.');
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Unable to update employee.');
+      setEditing(null);
+      setNotice('Employee account updated successfully.');
+      await loadUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update employee.');
     } finally {
-      setSavingEdit(false);
+      setSaving(false);
     }
   };
 
-  const handleResetPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resetUser || !resetPassword.trim()) return;
-    setSavingPassword(true);
-    setStatusNotice('');
+  const updatePassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!passwordUser) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
     try {
-      const res = await fetch(`/api/users/${resetUser.id}/password`, {
+      const response = await fetch('/api/users', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: resetPassword }),
+        body: JSON.stringify({ id: passwordUser.id, password: newPassword }),
       });
-      if (res.ok) {
-        setResetUser(null);
-        setResetPassword('');
-        setStatusNotice('Password updated.');
-      } else {
-        setStatusNotice('Unable to update password right now.');
-      }
-    } catch {
-      setStatusNotice('Unable to update password right now.');
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Unable to update password.');
+      setPasswordUser(null);
+      setNewPassword('');
+      setNotice('Password updated successfully.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update password.');
     } finally {
-      setSavingPassword(false);
+      setSaving(false);
     }
   };
 
-  const visibleEmployeesCount = users.length;
-  const activeAccountsCount = users.filter(isUserActive).length;
-  const leadsAdminsCount = users.filter((u) => {
-    const r = (u.role || '').toUpperCase();
-    return r.includes('ADMIN') || r.includes('LEAD') || r.includes('MANAGER');
-  }).length;
-  const departmentsRepresentedCount = new Set(
-    users.map((u) => (u.department || '').trim()).filter(Boolean)
-  ).size;
+  const deactivateUser = async (user: UserRecord) => {
+    if (user.id === currentUserId) {
+      setError('You cannot deactivate the account you are currently using.');
+      return;
+    }
+    if (!window.confirm(`Deactivate ${user.name}? They will no longer be able to sign in.`)) return;
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/users', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: user.id }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Unable to deactivate employee.');
+      setNotice('Employee account deactivated.');
+      await loadUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to deactivate employee.');
+    }
+  };
 
-  const departments = Array.from(
-    new Set(users.map((u) => (u.department || '').trim()).filter(Boolean))
-  );
-
-  const filteredUsers = users.filter((u) => {
-    const matchesDept = departmentFilter === 'ALL' || (u.department || '') === departmentFilter;
-    const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      (u.name || '').toLowerCase().includes(q) ||
-      (u.email || '').toLowerCase().includes(q) ||
-      (u.department || '').toLowerCase().includes(q) ||
-      (u.role || '').toLowerCase().includes(q);
-    return matchesDept && matchesSearch;
-  });
+  const activeCount = users.filter(isActive).length;
+  const departmentCount = new Set(users.map((user) => user.department_type)).size;
+  const accessRoleCount = users.filter((user) => user.user_role !== 'Employee').length;
 
   return (
-    <div className="space-y-8 pb-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-slate-800 bg-slate-50 min-h-screen font-sans leading-relaxed">
-      {/* Header */}
-      <div className="bg-white border border-slate-200 shadow-sm p-6 sm:p-8 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-6 mt-6">
-        <div className="space-y-1">
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            People & Permissions
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 font-medium">
-            Manage employees, departmental access and account status without exposing credentials to the browser.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            onClick={loadUsers}
-            disabled={loading}
-            className="px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all cursor-pointer shadow-sm disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-teal-600 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
-
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all cursor-pointer shadow-sm"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>Add employee</span>
-          </button>
-        </div>
-      </div>
-
-      {statusNotice && (
-        <div className="bg-teal-50 border border-teal-200 text-teal-800 px-4 py-3 rounded-xl text-xs font-bold flex items-center justify-between">
-          <span>{statusNotice}</span>
-          <button onClick={() => setStatusNotice('')} className="text-teal-700 hover:text-teal-900 cursor-pointer">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* 4 Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-2">
-          <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-600">
-            <Users className="w-4 h-4" />
+    <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-800 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl space-y-6">
+        <header className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center">
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">People &amp; Permissions</h1>
+            <p className="mt-1 text-sm text-slate-500">Manage employee accounts, departments and access roles.</p>
           </div>
-          <div className="text-2xl sm:text-3xl font-extrabold text-slate-900">{visibleEmployeesCount}</div>
-          <div className="text-xs text-slate-500 font-semibold">Visible employees</div>
-        </div>
-
-        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-2">
-          <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
-            <CheckCircle2 className="w-4 h-4" />
+          <div className="flex gap-2">
+            <button onClick={() => void loadUsers()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+            <button onClick={() => { setError(''); setNotice(''); setShowCreate(true); }} className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-700">
+              <UserPlus className="h-4 w-4" /> Add employee
+            </button>
           </div>
-          <div className="text-2xl sm:text-3xl font-extrabold text-slate-900">{activeAccountsCount}</div>
-          <div className="text-xs text-slate-500 font-semibold">Active accounts</div>
-        </div>
+        </header>
 
-        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-2">
-          <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600">
-            <Shield className="w-4 h-4" />
-          </div>
-          <div className="text-2xl sm:text-3xl font-extrabold text-slate-900">{leadsAdminsCount}</div>
-          <div className="text-xs text-slate-500 font-semibold">Leads / admins</div>
-        </div>
+        {error && <div role="alert" className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">{error}<button onClick={() => setError('')} aria-label="Dismiss error"><X className="h-4 w-4" /></button></div>}
+        {notice && <div role="status" className="flex items-center justify-between rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-medium text-indigo-900">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss notice"><X className="h-4 w-4" /></button></div>}
 
-        <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 space-y-2">
-          <div className="text-2xl sm:text-3xl font-extrabold text-slate-900">{departmentsRepresentedCount}</div>
-          <div className="text-xs text-slate-500 font-semibold">Departments represented</div>
-        </div>
-      </div>
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <SummaryCard icon={<Users className="h-4 w-4" />} label="Total employees" value={users.length} />
+          <SummaryCard icon={<CheckCircle2 className="h-4 w-4" />} label="Active accounts" value={activeCount} />
+          <SummaryCard icon={<Shield className="h-4 w-4" />} label="Elevated access" value={accessRoleCount} />
+          <SummaryCard icon={<Building2 className="h-4 w-4" />} label="Departments" value={departmentCount} />
+        </section>
 
-      {/* Directory Table */}
-      <div className="bg-white border border-slate-200 shadow-sm rounded-2xl overflow-hidden">
-        <div className="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50/50">
-          <div className="relative flex-1 max-w-md w-full">
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search people..."
-              className="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
-            />
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50/70 p-4 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by name, email, department or role" className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-teal-600" />
+            </div>
+            <select value={departmentFilter} onChange={(event) => setDepartmentFilter(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm">
+              <option value="ALL">All departments</option>
+              {departments.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+            <span className="text-sm text-slate-500">{filteredUsers.length} records</span>
           </div>
 
-          <div className="flex items-center gap-3">
-            {departments.length > 0 && (
-              <select
-                value={departmentFilter}
-                onChange={(e) => setDepartmentFilter(e.target.value)}
-                className="px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 bg-white cursor-pointer"
-              >
-                <option value="ALL">All departments</option>
-                {departments.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-5 py-3">Employee</th>
+                  <th className="px-5 py-3">Department</th>
+                  <th className="px-5 py-3">Access</th>
+                  <th className="px-5 py-3">Status</th>
+                  <th className="px-5 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loading ? (
+                  <tr><td colSpan={5} className="px-5 py-12 text-center text-slate-500">Loading employee accounts…</td></tr>
+                ) : filteredUsers.length === 0 ? (
+                  <tr><td colSpan={5} className="px-5 py-12 text-center text-slate-500">No employee accounts match this view.</td></tr>
+                ) : filteredUsers.map((user) => (
+                  <tr key={user.id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-4">
+                      <div className="font-bold text-slate-900">{user.name}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                        <span className="inline-flex items-center gap-1"><Mail className="h-3 w-3" />{user.email}</span>
+                        {user.phone && <span className="inline-flex items-center gap-1"><Phone className="h-3 w-3" />{user.phone}</span>}
+                      </div>
+                    </td>
+                    <td className="px-5 py-4 font-medium text-slate-700">{user.department_type}</td>
+                    <td className="px-5 py-4">
+                      <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-800">{displayRole(user.user_role)}</span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${isActive(user) ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-600'}`}>{isActive(user) ? 'Active' : 'Inactive'}</span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <div className="flex justify-end gap-1">
+                        <button onClick={() => openEdit(user)} title="Edit employee" aria-label={`Edit ${user.name}`} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><Edit3 className="h-4 w-4" /></button>
+                        <button onClick={() => { setError(''); setPasswordUser(user); }} title="Reset password" aria-label={`Reset password for ${user.name}`} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><KeyRound className="h-4 w-4" /></button>
+                        {isAdmin && <button onClick={() => void deactivateUser(user)} disabled={user.id === currentUserId || !isActive(user)} title="Deactivate employee" aria-label={`Deactivate ${user.name}`} className="rounded-lg p-2 text-rose-500 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-30"><Trash2 className="h-4 w-4" /></button>}
+                      </div>
+                    </td>
+                  </tr>
                 ))}
-              </select>
-            )}
-            <span className="text-xs font-bold text-slate-500 whitespace-nowrap">
-              {filteredUsers.length} {filteredUsers.length === 1 ? 'record' : 'records'}
-            </span>
+              </tbody>
+            </table>
           </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-extrabold uppercase text-[10px] tracking-wider">
-              <tr>
-                <th className="py-3.5 px-5">EMPLOYEE</th>
-                <th className="py-3.5 px-5">DEPARTMENT</th>
-                <th className="py-3.5 px-5">ACCESS</th>
-                <th className="py-3.5 px-5">STATUS</th>
-                <th className="py-3.5 px-5 text-right">ACTIONS</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-xs font-medium">
-              {loading ? (
-                <tr>
-                  <td colSpan={5} className="py-10 px-5 text-center text-xs font-semibold text-slate-400">
-                    Loading users...
-                  </td>
-                </tr>
-              ) : filteredUsers.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-10 px-5 text-center text-xs font-semibold text-slate-500">
-                    No users yet
-                  </td>
-                </tr>
-              ) : (
-                filteredUsers.map((u) => {
-                  const active = isUserActive(u);
-                  return (
-                    <tr key={u.id} className="hover:bg-slate-50/70">
-                      <td className="py-3.5 px-5">
-                        <div className="font-bold text-slate-900">{u.name}</div>
-                        <div className="text-[11px] text-slate-500">{u.email}</div>
-                      </td>
-                      <td className="py-3.5 px-5 text-slate-700 font-semibold">{u.department || '—'}</td>
-                      <td className="py-3.5 px-5">
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                          {u.role || 'EMPLOYEE'}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                            active
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : 'bg-slate-100 text-slate-600 border-slate-200'
-                          }`}
-                        >
-                          {active ? 'Active' : 'Inactive'}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-5 text-right">
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            onClick={() => openEditModal(u)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-                            title="Edit employee"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => {
-                              setResetUser(u);
-                              setResetPassword('');
-                            }}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-                            title="Reset password"
-                          >
-                            <KeyRound className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+        </section>
       </div>
 
-      {/* ADD EMPLOYEE MODAL */}
-      {showCreateModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <form
-            onSubmit={handleCreateUser}
-            className="bg-white border border-slate-200 shadow-xl rounded-2xl p-6 sm:p-8 w-full max-w-lg space-y-4 text-slate-800"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
-              <h2 className="text-lg font-extrabold text-slate-900">Add Employee</h2>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      {showCreate && (
+        <Modal title="Create employee account" onClose={() => setShowCreate(false)}>
+          <form onSubmit={createUser} className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="First name"><input required value={firstName} onChange={(event) => setFirstName(event.target.value)} autoComplete="given-name" className={inputClass} /></FormField>
+              <FormField label="Last name"><input required value={lastName} onChange={(event) => setLastName(event.target.value)} autoComplete="family-name" className={inputClass} /></FormField>
             </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700 block">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Employee name"
-                  className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold text-slate-800 bg-white"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700 block">Email Address *</label>
-                <input
-                  type="email"
-                  required
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                  placeholder="name@company.com"
-                  className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold text-slate-800 bg-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700 block">Department</label>
-                  <select
-                    value={newDepartment}
-                    onChange={(e) => setNewDepartment(e.target.value)}
-                    className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold text-slate-800 bg-white"
-                  >
-                    <option value="Sales">Sales</option>
-                    <option value="Marketing">Marketing</option>
-                    <option value="Finance">Finance</option>
-                    <option value="Operations">Operations</option>
-                    <option value="IT & Support">IT & Support</option>
-                    <option value="HR">HR</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700 block">Access Role</label>
-                  <select
-                    value={newRole}
-                    onChange={(e) => setNewRole(e.target.value)}
-                    className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold text-slate-800 bg-white"
-                  >
-                    <option value="EMPLOYEE">Employee</option>
-                    <option value="MANAGER">Manager</option>
-                    <option value="DEPT_LEAD">Department Lead</option>
-                    <option value="SUPER_ADMIN">Super Admin</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700 block">Phone</label>
-                  <input
-                    type="text"
-                    value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                    placeholder="+971 50 000 0000"
-                    className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold text-slate-800 bg-white"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700 block">Initial Password</label>
-                  <input
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Optional"
-                    className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold text-slate-800 bg-white"
-                  />
-                </div>
-              </div>
+            <FormField label="Work email"><input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" className={inputClass} /></FormField>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="Department"><select value={department} onChange={(event) => setDepartment(event.target.value as Department)} className={inputClass}>{departments.map((value) => <option key={value}>{value}</option>)}</select></FormField>
+              <FormField label="Access role"><select value={accessRole} onChange={(event) => setAccessRole(event.target.value as AccessRole)} className={inputClass}><option value="Employee">Employee</option>{isAdmin && <><option value="DeptHead">Department Lead</option><option value="SuperAdmin">Super Admin</option></>}</select></FormField>
             </div>
-
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className="px-4 py-2.5 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={creating}
-                className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60"
-              >
-                {creating ? 'Saving...' : 'Add Employee'}
-              </button>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="Phone (optional)"><input value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" className={inputClass} /></FormField>
+              <FormField label="Initial password"><input required minLength={8} type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" className={inputClass} /></FormField>
             </div>
+            <ModalActions onCancel={() => setShowCreate(false)} saving={saving} submitLabel="Create account" />
           </form>
-        </div>
+        </Modal>
       )}
 
-      {/* EDIT EMPLOYEE MODAL */}
-      {editingUser && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <form
-            onSubmit={handleSaveEdit}
-            className="bg-white border border-slate-200 shadow-xl rounded-2xl p-6 sm:p-8 w-full max-w-lg space-y-4 text-slate-800"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
-              <h2 className="text-lg font-extrabold text-slate-900">Edit Employee</h2>
-              <button
-                type="button"
-                onClick={() => setEditingUser(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      {editing && (
+        <Modal title={`Edit ${editing.name}`} onClose={() => setEditing(null)}>
+          <form onSubmit={saveEdit} className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="First name"><input required value={editFirstName} onChange={(event) => setEditFirstName(event.target.value)} className={inputClass} /></FormField>
+              <FormField label="Last name"><input required value={editLastName} onChange={(event) => setEditLastName(event.target.value)} className={inputClass} /></FormField>
             </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700 block">Full Name</label>
-                <input
-                  type="text"
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold text-slate-800 bg-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700 block">Department</label>
-                  <input
-                    type="text"
-                    value={editDepartment}
-                    onChange={(e) => setEditDepartment(e.target.value)}
-                    className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold text-slate-800 bg-white"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700 block">Role</label>
-                  <input
-                    type="text"
-                    value={editRole}
-                    onChange={(e) => setEditRole(e.target.value)}
-                    className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold text-slate-800 bg-white"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  id="edit-active-chk"
-                  type="checkbox"
-                  checked={editActive}
-                  onChange={(e) => setEditActive(e.target.checked)}
-                  className="rounded border-slate-300"
-                />
-                <label htmlFor="edit-active-chk" className="font-bold text-slate-700">
-                  Account active
-                </label>
-              </div>
+            <FormField label="Work email"><input required type="email" value={editEmail} onChange={(event) => setEditEmail(event.target.value)} className={inputClass} /></FormField>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="Department"><select value={editDepartment} onChange={(event) => setEditDepartment(event.target.value as Department)} className={inputClass}>{departments.map((value) => <option key={value}>{value}</option>)}</select></FormField>
+              <FormField label="Access role"><select value={editAccessRole} onChange={(event) => setEditAccessRole(event.target.value as AccessRole)} className={inputClass}><option value="Employee">Employee</option>{isAdmin && <><option value="DeptHead">Department Lead</option><option value="SuperAdmin">Super Admin</option></>}</select></FormField>
             </div>
-
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setEditingUser(null)}
-                className="px-4 py-2.5 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingEdit}
-                className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60"
-              >
-                {savingEdit ? 'Saving...' : 'Save Changes'}
-              </button>
-            </div>
+            <FormField label="Phone (optional)"><input value={editPhone} onChange={(event) => setEditPhone(event.target.value)} className={inputClass} /></FormField>
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-700"><input type="checkbox" checked={editActive} onChange={(event) => setEditActive(event.target.checked)} className="h-4 w-4 rounded border-slate-300" /> Account active</label>
+            <ModalActions onCancel={() => setEditing(null)} saving={saving} submitLabel="Save changes" />
           </form>
-        </div>
+        </Modal>
       )}
 
-      {/* RESET PASSWORD MODAL */}
-      {resetUser && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <form
-            onSubmit={handleResetPassword}
-            className="bg-white border border-slate-200 shadow-xl rounded-2xl p-6 sm:p-8 w-full max-w-md space-y-4 text-slate-800"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
-              <h2 className="text-lg font-extrabold text-slate-900">Reset Password · {resetUser.name}</h2>
-              <button
-                type="button"
-                onClick={() => setResetUser(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-1 text-xs">
-              <label className="font-bold text-slate-700 block">New Password</label>
-              <input
-                type="password"
-                required
-                value={resetPassword}
-                onChange={(e) => setResetPassword(e.target.value)}
-                placeholder="Enter new password"
-                className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold text-slate-800 bg-white"
-              />
-            </div>
-
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setResetUser(null)}
-                className="px-4 py-2.5 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingPassword}
-                className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60"
-              >
-                {savingPassword ? 'Updating...' : 'Update Password'}
-              </button>
-            </div>
+      {passwordUser && (
+        <Modal title={`Reset password · ${passwordUser.name}`} onClose={() => setPasswordUser(null)}>
+          <form onSubmit={updatePassword} className="space-y-4">
+            <FormField label="New password"><input required minLength={8} type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" className={inputClass} /></FormField>
+            <p className="text-xs text-slate-500">Use at least 8 characters. The password is stored as a salted hash.</p>
+            <ModalActions onCancel={() => setPasswordUser(null)} saving={saving} submitLabel="Update password" />
           </form>
-        </div>
+        </Modal>
       )}
-    </div>
+    </main>
   );
+}
+
+const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100';
+
+function SummaryCard({ icon, label, value }: { icon: ReactNode; label: string; value: number }) {
+  return <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="mb-3 inline-flex rounded-lg bg-indigo-50 p-2 text-indigo-700">{icon}</div><div className="text-2xl font-extrabold text-slate-900">{value}</div><div className="mt-1 text-sm text-slate-500">{label}</div></div>;
+}
+
+function FormField({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="block space-y-1.5 text-xs font-bold text-slate-600"><span>{label}</span>{children}</label>;
+}
+
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm"><div className="my-auto w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-slate-800 shadow-2xl"><div className="mb-5 flex items-center justify-between border-b border-slate-200 pb-3"><h2 className="text-lg font-extrabold text-slate-900">{title}</h2><button type="button" onClick={onClose} aria-label="Close dialog" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800"><X className="h-5 w-5" /></button></div>{children}</div></div>;
+}
+
+function ModalActions({ onCancel, saving, submitLabel }: { onCancel: () => void; saving: boolean; submitLabel: string }) {
+  return <div className="flex justify-end gap-2 border-t border-slate-200 pt-4"><button type="button" onClick={onCancel} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</button><button type="submit" disabled={saving} className="rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60">{saving ? 'Saving…' : submitLabel}</button></div>;
 }

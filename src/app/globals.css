@@ -1,47 +1,62 @@
-/* Path: src/app/globals.css */
-
 @import "tailwindcss";
 
+/* Brand palette: 4Biz CRM navy */
+@theme {
+  --color-teal-50: #eef0f8;
+  --color-teal-100: #dfe3f1;
+  --color-teal-200: #c4cbe5;
+  --color-teal-300: #a4b0d5;
+  --color-teal-400: #8294c2;
+  --color-teal-500: #536da7;
+  --color-teal-600: #1f306e;
+  --color-teal-700: #1a295e;
+  --color-teal-800: #14204d;
+  --color-teal-900: #0f193d;
+  --color-teal-950: #09112d;
+}
+
 :root {
-  --background: #020b22;
+  --brand-primary: #1f306e;
+  --background: #080f27;
   --foreground: #ffffff;
 }
 
+html {
+  color-scheme: light;
+}
+
 body {
-  background-color: #020b22;
-  background-image: 
-    radial-gradient(circle at 50% 20%, #061e54 0%, #020b22 60%),
-    radial-gradient(circle at 85% 80%, #0a2b72 0%, transparent 40%);
+  background-color: var(--background);
+  background-image:
+    radial-gradient(circle at 50% 18%, #172a5a 0%, #080f27 60%),
+    radial-gradient(circle at 88% 82%, #1f306e 0%, transparent 42%);
   background-attachment: fixed;
   color: var(--foreground);
   font-family: var(--font-poppins), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Custom Scrollbar Styles for Theme Matching */
-
-/* WebKit browsers (Chrome, Safari, Edge) */
+/* Brand-matched scrollbars */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #04110d; /* Dark background matching sidebar/theme */
+  background: #080f27;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #134037; /* Dark emerald tint matching default theme */
+  background: #26396f;
   border-radius: 9999px;
-  border: 2px solid #04110d; /* Creates a clean padded effect */
+  border: 2px solid #080f27;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #2dd4bf; /* Vibrant teal/cyan glow on hover */
+  background: #536da7;
 }
 
-/* Firefox Support */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #134037 #04110d;
+  scrollbar-color: #26396f #080f27;
 }

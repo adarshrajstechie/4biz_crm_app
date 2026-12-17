@@ -1,190 +1,128 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Plus, Ticket, RefreshCw, X, AlertCircle } from 'lucide-react';
 
-interface Ticket {
+interface ServiceTicket {
   id: string;
   title: string;
   client_name: string;
   priority: string;
   status: string;
+  created_at?: string;
 }
 
+const initialForm = { title: '', client_name: '', priority: 'Medium', status: 'Open' };
+
 export default function TicketsPage() {
-  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [tickets, setTickets] = useState<ServiceTicket[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [showModal, setShowModal] = useState(false);
-  const [formData, setFormData] = useState({ title: '', client_name: '', priority: 'Medium', status: 'Open' });
+  const [formData, setFormData] = useState(initialForm);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
-  const fetchTickets = async () => {
-    const response = await fetch('/api/tickets', { cache: 'no-store' });
-    const payload = await response.json();
-    if (response.ok) setTickets(payload.data || []);
-  };
-
-  useEffect(() => {
-    fetchTickets();
+  const fetchTickets = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/tickets', { cache: 'no-store' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Unable to load tickets.');
+      setTickets(Array.isArray(result.data) ? result.data : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load tickets.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const createTicket = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const response = await fetch('/api/tickets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(formData),
-    });
-    const result = await response.json();
-    if (response.ok && result.data) {
-      setTickets([result.data, ...tickets]);
+  useEffect(() => { void fetchTickets(); }, [fetchTickets]);
+
+  const createTicket = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...formData,
+          title: formData.title.trim(),
+          client_name: formData.client_name.trim(),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Unable to create ticket.');
+      setTickets((current) => [result.data, ...current]);
       setShowModal(false);
-      setFormData({ title: '', client_name: '', priority: 'Medium', status: 'Open' });
+      setFormData(initialForm);
+      setNotice('Service ticket created successfully.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create ticket.');
+    } finally {
+      setSaving(false);
     }
   };
 
+  const priorityClass = (priority: string) => {
+    if (priority === 'Urgent') return 'border-rose-200 bg-rose-50 text-rose-700';
+    if (priority === 'High') return 'border-amber-200 bg-amber-50 text-amber-700';
+    if (priority === 'Low') return 'border-slate-200 bg-slate-100 text-slate-600';
+    return 'border-indigo-200 bg-indigo-50 text-indigo-700';
+  };
+
   return (
-    <div className="max-w-6xl mx-auto space-y-4 sm:space-y-6 bg-slate-50 text-slate-800 min-h-screen p-2 sm:p-4 md:p-6 font-sans">
-      {/* Responsive Header Section */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm relative overflow-hidden">
-        <div className="absolute -right-10 -top-10 w-40 h-40 bg-gradient-to-br from-teal-500/10 via-teal-500/5 to-transparent rounded-full blur-2xl pointer-events-none" />
-        <div className="relative z-10">
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-800">IT Service Desk & Helpdesk</h1>
-          <p className="text-xs sm:text-sm text-slate-500">Track client support tickets and incident resolutions</p>
-        </div>
-        <button
-          onClick={() => setShowModal(true)}
-          className="w-full sm:w-auto relative z-10 bg-teal-600 hover:bg-teal-700 text-white font-bold px-4 py-2.5 sm:py-2 rounded-xl flex items-center justify-center gap-2 text-sm shadow-sm transition-all shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4 text-white" /> Create Incident Ticket
-        </button>
-      </div>
+    <main className="min-h-screen bg-slate-50 p-3 text-slate-800 sm:p-6">
+      <div className="mx-auto max-w-6xl space-y-5">
+        <header className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center">
+          <div>
+            <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900 sm:text-2xl"><Ticket className="h-6 w-6 text-teal-600" /> IT Service Desk</h1>
+            <p className="mt-1 text-sm text-slate-500">Create, track and prioritize customer support incidents.</p>
+          </div>
+          <div className="flex gap-2">
+            <button onClick={() => void fetchTickets()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh</button>
+            <button onClick={() => { setError(''); setShowModal(true); }} className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-700"><Plus className="h-4 w-4" /> Create ticket</button>
+          </div>
+        </header>
 
-      {/* Responsive Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <form onSubmit={createTicket} className="bg-white rounded-3xl p-5 sm:p-6 w-full max-w-md space-y-4 shadow-xl my-auto border border-slate-200 text-slate-800">
-            <h2 className="text-lg font-bold text-slate-800 border-b border-slate-200 pb-3">New Incident Ticket</h2>
-            <div>
-              <label className="text-xs font-semibold text-slate-500 block mb-1">Ticket Title</label>
-              <input
-                type="text"
-                placeholder="Ticket Title / Issue Description"
-                required
-                className="w-full p-2.5 sm:p-2 border border-slate-200 rounded-xl text-sm bg-slate-50 text-slate-800 placeholder-slate-400 focus:bg-white focus:ring-2 focus:ring-teal-600 focus:outline-none transition-all"
-                value={formData.title}
-                onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-500 block mb-1">Client Company</label>
-              <input
-                type="text"
-                placeholder="Client Company Name"
-                required
-                className="w-full p-2.5 sm:p-2 border border-slate-200 rounded-xl text-sm bg-slate-50 text-slate-800 placeholder-slate-400 focus:bg-white focus:ring-2 focus:ring-teal-600 focus:outline-none transition-all"
-                value={formData.client_name}
-                onChange={(e) => setFormData({ ...formData, client_name: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-500 block mb-1">Priority</label>
-              <select
-                className="w-full p-2.5 sm:p-2 border border-slate-200 rounded-xl text-sm bg-slate-50 text-slate-800 focus:bg-white focus:ring-2 focus:ring-teal-600 focus:outline-none transition-all cursor-pointer"
-                value={formData.priority}
-                onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
-              >
-                <option value="Low" className="bg-white text-slate-800">Low Priority</option>
-                <option value="Medium" className="bg-white text-slate-800">Medium Priority</option>
-                <option value="High" className="bg-white text-slate-800">High Priority</option>
-                <option value="Urgent" className="bg-white text-slate-800">Urgent Priority</option>
-              </select>
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                className="px-4 py-2 border border-slate-200 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-all cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button type="submit" className="px-4 py-2 bg-teal-600 text-white rounded-xl text-sm font-bold hover:bg-teal-700 transition-all shadow-sm cursor-pointer">
-                Submit Ticket
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+        {error && <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><AlertCircle className="h-4 w-4 shrink-0" />{error}<button className="ml-auto" onClick={() => setError('')} aria-label="Dismiss error"><X className="h-4 w-4" /></button></div>}
+        {notice && <div role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-medium text-indigo-900">{notice}</div>}
 
-      {/* Tickets Container */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        {tickets.length === 0 ? (
-          <div className="p-8 text-center text-slate-500 text-sm">No tickets found.</div>
-        ) : (
-          <>
-            {/* Desktop & Tablet Table View (Hidden on Small Screens) */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[600px]">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase text-xs">
-                  <tr>
-                    <th className="p-4">Ticket</th>
-                    <th className="p-4">Client</th>
-                    <th className="p-4">Priority</th>
-                    <th className="p-4">Status</th>
-                  </tr>
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          {loading ? <div className="p-10 text-center text-sm text-slate-500">Loading service tickets…</div>
+            : tickets.length === 0 ? <div className="p-10 text-center text-sm text-slate-500">No service tickets have been created yet.</div>
+            : <div className="overflow-x-auto">
+              <table className="w-full min-w-[620px] text-left text-sm">
+                <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500">
+                  <tr><th className="px-5 py-3">Ticket</th><th className="px-5 py-3">Client</th><th className="px-5 py-3">Priority</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Created</th></tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 text-sm">
-                  {tickets.map((t) => (
-                    <tr key={t.id} className="hover:bg-slate-50 transition-colors">
-                      <td className="p-4 font-bold text-slate-800">{t.title}</td>
-                      <td className="p-4 text-slate-600">{t.client_name}</td>
-                      <td className="p-4">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-                            t.priority === 'Urgent'
-                              ? 'bg-rose-50 text-rose-600 border border-rose-200'
-                              : t.priority === 'High'
-                              ? 'bg-amber-50 text-amber-600 border border-amber-200'
-                              : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-                          }`}
-                        >
-                          {t.priority}
-                        </span>
-                      </td>
-                      <td className="p-4 font-medium text-slate-600">{t.status}</td>
-                    </tr>
-                  ))}
+                <tbody className="divide-y divide-slate-100">
+                  {tickets.map((ticket) => <tr key={ticket.id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-4 font-semibold text-slate-900">{ticket.title}</td>
+                    <td className="px-5 py-4 text-slate-600">{ticket.client_name}</td>
+                    <td className="px-5 py-4"><span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${priorityClass(ticket.priority)}`}>{ticket.priority}</span></td>
+                    <td className="px-5 py-4 text-slate-600">{ticket.status === 'In_Progress' ? 'In Progress' : ticket.status}</td>
+                    <td className="px-5 py-4 text-xs text-slate-500">{ticket.created_at ? new Date(ticket.created_at).toLocaleDateString() : '—'}</td>
+                  </tr>)}
                 </tbody>
               </table>
-            </div>
-
-            {/* Mobile Card Layout (Visible on Small Screens) */}
-            <div className="block md:hidden divide-y divide-slate-200">
-              {tickets.map((t) => (
-                <div key={t.id} className="p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="font-bold text-slate-800 text-base">{t.title}</div>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-xs font-semibold shrink-0 ${
-                        t.priority === 'Urgent'
-                          ? 'bg-rose-50 text-rose-600 border border-rose-200'
-                          : t.priority === 'High'
-                          ? 'bg-amber-50 text-amber-600 border border-amber-200'
-                          : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-                      }`}
-                    >
-                      {t.priority}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs pt-1">
-                    <span className="text-slate-500 font-medium">Client: <span className="text-slate-800 font-semibold">{t.client_name}</span></span>
-                    <span className="font-medium text-teal-700 bg-slate-50 px-2 py-1 rounded-lg border border-slate-200">{t.status}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+            </div>}
+        </section>
       </div>
-    </div>
+
+      {showModal && <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm">
+        <form onSubmit={createTicket} className="my-auto w-full max-w-lg space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-slate-800 shadow-2xl">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3"><h2 className="text-lg font-extrabold text-slate-900">Create service ticket</h2><button type="button" onClick={() => setShowModal(false)} aria-label="Close dialog" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>
+          <label className="block space-y-1.5 text-xs font-bold text-slate-600">Ticket title<input required maxLength={180} value={formData.title} onChange={(event) => setFormData({ ...formData, title: event.target.value })} placeholder="Describe the issue" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:ring-2 focus:ring-teal-600" /></label>
+          <label className="block space-y-1.5 text-xs font-bold text-slate-600">Client company<input required maxLength={160} value={formData.client_name} onChange={(event) => setFormData({ ...formData, client_name: event.target.value })} placeholder="Client company name" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:ring-2 focus:ring-teal-600" /></label>
+          <label className="block space-y-1.5 text-xs font-bold text-slate-600">Priority<select value={formData.priority} onChange={(event) => setFormData({ ...formData, priority: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800"><option value="Low">Low</option><option value="Medium">Medium</option><option value="High">High</option><option value="Urgent">Urgent</option></select></label>
+          <div className="flex justify-end gap-2 border-t border-slate-200 pt-4"><button type="button" onClick={() => setShowModal(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600">Cancel</button><button type="submit" disabled={saving} className="rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-700 disabled:opacity-60">{saving ? 'Creating…' : 'Create ticket'}</button></div>
+        </form>
+      </div>}
+    </main>
   );
 }

@@ -3,11 +3,31 @@ import { createSessionToken } from '@/lib/auth-session';
 import { hashPassword, verifyPassword } from '@/lib/password';
 import { prisma } from '@/lib/prisma';
 
+function setSessionCookie(response: NextResponse, token: string) {
+  response.cookies.set('crm_session', token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 60 * 60 * 12,
+    path: '/',
+  });
+}
+
+function setClientCookie(response: NextResponse, name: string, value: string) {
+  response.cookies.set(name, value, {
+    httpOnly: false,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 60 * 60 * 12,
+    path: '/',
+  });
+}
+
 export async function POST(request: Request) {
   try {
-    const { email, password } = await request.json();
-    const normalizedEmail = String(email ?? '').trim().toLowerCase();
-    const plainPassword = String(password ?? '');
+    const body = await request.json();
+    const normalizedEmail = String(body?.email ?? '').trim().toLowerCase();
+    const plainPassword = String(body?.password ?? '');
 
     if (!normalizedEmail || !plainPassword) {
       return NextResponse.json({ error: 'Email and password are required.' }, { status: 400 });
@@ -19,15 +39,10 @@ export async function POST(request: Request) {
     if (adminEmail && adminPassword && normalizedEmail === adminEmail && plainPassword === adminPassword) {
       const token = await createSessionToken({ sub: 'super-admin', role: 'SuperAdmin', department: null });
       const response = NextResponse.json({ success: true, role: 'SuperAdmin' });
-      response.cookies.set('crm_session', token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 60 * 60 * 12,
-        path: '/',
-      });
-      response.cookies.set('user_role', 'SuperAdmin', { httpOnly: false, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 12, path: '/' });
+      setSessionCookie(response, token);
+      setClientCookie(response, 'user_role', 'SuperAdmin');
       response.cookies.delete('employee_id');
+      response.cookies.delete('user_department');
       return response;
     }
 
@@ -46,6 +61,7 @@ export async function POST(request: Request) {
         department_type: true,
       },
     });
+
     if (!employee || employee.status !== 'Active') {
       return NextResponse.json({ error: 'Invalid credentials or inactive account.' }, { status: 401 });
     }
@@ -69,7 +85,6 @@ export async function POST(request: Request) {
     const role = String(employee.user_role || 'Employee');
     const department = employee.department_type ? String(employee.department_type) : null;
     const token = await createSessionToken({ sub: employee.id, role, department });
-
     const response = NextResponse.json({
       success: true,
       role,
@@ -77,15 +92,13 @@ export async function POST(request: Request) {
       department,
       name: [employee.first_name, employee.last_name].filter(Boolean).join(' '),
     });
-    response.cookies.set('crm_session', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 12,
-      path: '/',
-    });
-    response.cookies.set('user_role', role, { httpOnly: false, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 12, path: '/' });
-    response.cookies.set('employee_id', employee.id, { httpOnly: false, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 12, path: '/' });
+
+    setSessionCookie(response, token);
+    setClientCookie(response, 'user_role', role);
+    setClientCookie(response, 'employee_id', employee.id);
+    if (department) setClientCookie(response, 'user_department', department);
+    else response.cookies.delete('user_department');
+
     return response;
   } catch (error) {
     console.error('CRM login error', error);

@@ -1,33 +1,193 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import { Role, RoleType } from '@/types/crm';
-import { LayoutDashboard, Target, FolderKanban, Ticket, LogOut, Menu, X, User, Shield, Briefcase, Users, PanelLeftClose, PanelLeftOpen, Bell, Search, Megaphone, DollarSign, Cog, ListTodo, Building2 } from 'lucide-react';
+import type { MouseEvent as ReactMouseEvent } from 'react';
+import { Role, type RoleType } from '@/types/crm';
+import {
+  LayoutDashboard, Target, FolderKanban, Ticket, LogOut, Menu, X, User,
+  Shield, Briefcase, Users, PanelLeftClose, PanelLeftOpen, Bell, Search,
+  Megaphone, DollarSign, Cog, ListTodo, Building2,
+} from 'lucide-react';
 
-interface ActiveUser { id:string; name:string; email:string; role:RoleType; department:'HR'|'Finance'|'Marketing'|'Sales'|'Operations'; avatar_url?:string; }
+type Department = 'HR' | 'Finance' | 'Marketing' | 'Sales' | 'Operations';
+interface ActiveUser {
+  id: string | null;
+  name: string;
+  role: RoleType;
+  department: Department;
+}
 
-export default function DashboardLayout({children}:{children:React.ReactNode}){
- const pathname=usePathname(); const router=useRouter(); const [isMounted,setIsMounted]=useState(false); const [mobileMenuOpen,setMobileMenuOpen]=useState(false); const [user,setUser]=useState<ActiveUser>({id:'usr-1',name:'Super Admin',email:'admin@4biz.crm',role:Role.ADMIN,department:'Sales'}); const [sidebarWidth,setSidebarWidth]=useState(288); const [isCollapsed,setIsCollapsed]=useState(false); const [isResizing,setIsResizing]=useState(false);
- const MIN_WIDTH=220,MAX_WIDTH=450,COLLAPSED_WIDTH=80;
- useEffect(()=>{setIsMounted(true);const cookies=document.cookie.split(';');const roleCookie=cookies.find(c=>c.trim().startsWith('user_role='));const idCookie=cookies.find(c=>c.trim().startsWith('employee_id='));if(idCookie)setUser(p=>({...p,id:idCookie.split('=')[1]||p.id}));if(roleCookie){const roleVal=roleCookie.split('=')[1]?.toUpperCase() as keyof typeof Role;if(Role[roleVal])setUser(p=>({...p,role:Role[roleVal]}));}},[]);
- const startResizing=useCallback((e:React.MouseEvent)=>{e.preventDefault();if(!isCollapsed)setIsResizing(true)},[isCollapsed]); const stopResizing=useCallback(()=>setIsResizing(false),[]); const resize=useCallback((e:MouseEvent)=>{if(isResizing)setSidebarWidth(Math.max(MIN_WIDTH,Math.min(MAX_WIDTH,e.clientX)))},[isResizing]); useEffect(()=>{if(isResizing){window.addEventListener('mousemove',resize);window.addEventListener('mouseup',stopResizing)}return()=>{window.removeEventListener('mousemove',resize);window.removeEventListener('mouseup',stopResizing)}},[isResizing,resize,stopResizing]);
- const handleLogout=async()=>{await fetch('/api/auth/logout',{method:'POST'});router.push('/login');router.refresh()};
- const menuItems=[
-  {name:'Overview',path:'/dashboard/overview',icon:LayoutDashboard,roles:[Role.ADMIN,Role.MANAGER,Role.EMPLOYEE,Role.USER]},
-  {name:'Department Center',path:'/dashboard/departments',icon:Building2,roles:[Role.ADMIN,Role.MANAGER,Role.EMPLOYEE]},
-  {name:'Leads Management',path:'/dashboard/leads',icon:Target,roles:[Role.ADMIN,Role.MANAGER,Role.EMPLOYEE]},
-  {name:'Marketing',path:'/dashboard/marketing',icon:Megaphone,roles:[Role.ADMIN,Role.MANAGER,Role.EMPLOYEE]},
-  {name:'Sales Pipeline',path:'/dashboard/sales',icon:Target,roles:[Role.ADMIN,Role.MANAGER,Role.EMPLOYEE]},
-  {name:'Finance',path:'/dashboard/finance',icon:DollarSign,roles:[Role.ADMIN,Role.MANAGER,Role.EMPLOYEE]},
-  {name:'Operations',path:'/dashboard/operations',icon:Cog,roles:[Role.ADMIN,Role.MANAGER,Role.EMPLOYEE]},
-  {name:'Department Tasks',path:'/dashboard/tasks',icon:ListTodo,roles:[Role.ADMIN,Role.MANAGER,Role.EMPLOYEE]},
-  {name:'HR & Staff',path:'/dashboard/hr',icon:Users,roles:[Role.ADMIN,Role.MANAGER,Role.EMPLOYEE]},
-  {name:'IT Projects',path:'/dashboard/projects',icon:FolderKanban,roles:[Role.ADMIN,Role.MANAGER,Role.EMPLOYEE]},
-  {name:'Service Tickets',path:'/dashboard/tickets',icon:Ticket,roles:[Role.ADMIN,Role.MANAGER,Role.EMPLOYEE,Role.USER]},
-  {name:'User Management',path:'/dashboard/users',icon:Users,roles:[Role.ADMIN,Role.MANAGER]}
- ]; const filteredMenuItems=menuItems.filter(i=>i.roles.includes(user.role)); const roleInfo=user.role===Role.ADMIN?{label:'Super Admin',sub:'Full System Control',icon:Shield}:{label:user.role===Role.MANAGER?`${user.department} Lead`:`${user.department} Employee`,sub:user.role===Role.MANAGER?'Department Head':`${user.department} Staff`,icon:user.role===Role.MANAGER?Briefcase:User}; const RoleIcon=roleInfo.icon; const currentSidebarWidth=isCollapsed?COLLAPSED_WIDTH:sidebarWidth;
- return <div className="min-h-screen bg-slate-100 text-slate-800 flex flex-col lg:flex-row antialiased"><header className="lg:hidden sticky top-0 z-40 bg-white border-b px-4 py-3 flex items-center justify-between"><div className="flex items-center gap-3"><Image src="/logo.png" alt="Company Logo" width={36} height={36}/><b>4Biz CRM</b></div><button onClick={()=>setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen?<X/>:<Menu/>}</button></header>{mobileMenuOpen&&<div className="lg:hidden fixed inset-0 z-40 bg-slate-900/40" onClick={()=>setMobileMenuOpen(false)}/>}<aside style={{width:isMounted&&window.innerWidth>=1024?`${currentSidebarWidth}px`:undefined}} className={`fixed lg:sticky top-0 left-0 z-50 h-screen bg-white flex flex-col border-r shadow-md ${mobileMenuOpen?'translate-x-0 w-72':'-translate-x-full lg:translate-x-0'} ${isResizing?'select-none':''}`}>{!isCollapsed&&<div onMouseDown={startResizing} className="hidden lg:block absolute top-0 right-0 w-2 h-full cursor-col-resize"/>}<div className="p-5 border-b flex items-center gap-3"><Image src="/logo.png" alt="Company Logo" width={40} height={40}/>{!isCollapsed&&<div><b className="text-lg">4Biz <span className="text-teal-600">CRM</span></b><div className="text-[10px] uppercase text-teal-700">Enterprise Suite</div></div>}<button className="ml-auto hidden lg:block" onClick={()=>setIsCollapsed(!isCollapsed)}>{isCollapsed?<PanelLeftOpen/>:<PanelLeftClose/>}</button></div><div className="p-4"><div className="p-3 rounded-xl bg-slate-50 border flex items-center gap-3"><RoleIcon className="text-teal-600"/>{!isCollapsed&&<div><b className="text-xs">{roleInfo.label}</b><div className="text-[10px] text-slate-500">{roleInfo.sub}</div></div>}</div></div><nav className="p-4 space-y-1 flex-1 overflow-y-auto">{filteredMenuItems.map(item=>{const Icon=item.icon,isActive=pathname===item.path;return <Link key={item.path} href={item.path} onClick={()=>setMobileMenuOpen(false)} title={isCollapsed?item.name:undefined} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold ${isCollapsed?'justify-center':''} ${isActive?'bg-teal-600 text-white':'hover:bg-slate-100'}`}><Icon className="w-4 h-4"/>{!isCollapsed&&item.name}</Link>})}</nav><div className="p-4 border-t"><button onClick={handleLogout} className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold"><LogOut className="w-4 h-4 text-rose-600"/>{!isCollapsed&&'Sign Out Workspace'}</button></div></aside><div className="flex-1 min-w-0 min-h-screen"><header className="hidden lg:flex sticky top-0 z-30 bg-white border-b px-6 py-3 items-center"><div className="flex items-center bg-slate-100 rounded-xl px-3 py-2 w-80"><Search className="w-4 h-4 text-slate-400 mr-2"/><input placeholder="Search leads, departments, employees..." className="bg-transparent outline-none text-xs w-full"/></div><div className="ml-auto"><Bell className="w-5 h-5 text-slate-500"/></div></header>{children}</div></div>;
+function readCookie(name: string) {
+  const prefix = `${name}=`;
+  const entry = document.cookie.split(';').map((value) => value.trim()).find((value) => value.startsWith(prefix));
+  return entry ? decodeURIComponent(entry.slice(prefix.length)) : null;
+}
+
+function roleFromCookie(value: string | null): RoleType {
+  const role = (value ?? '').toUpperCase().replace(/[\s-]/g, '_');
+  if (role === 'SUPERADMIN' || role === 'SUPER_ADMIN' || role === 'ADMIN') return Role.ADMIN;
+  if (role === 'DEPTHEAD' || role === 'DEPT_HEAD' || role === 'MANAGER') return Role.MANAGER;
+  if (role === 'EMPLOYEE') return Role.EMPLOYEE;
+  if (role === 'USER') return Role.USER;
+  return Role.EMPLOYEE;
+}
+
+function departmentFromCookie(value: string | null): Department {
+  return (['HR', 'Finance', 'Marketing', 'Sales', 'Operations'].includes(value ?? '')
+    ? value
+    : 'Sales') as Department;
+}
+
+export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [isMounted, setIsMounted] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [user, setUser] = useState<ActiveUser>({
+    id: null,
+    name: 'CRM User',
+    role: Role.EMPLOYEE,
+    department: 'Sales',
+  });
+  const [sidebarWidth, setSidebarWidth] = useState(288);
+  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isResizing, setIsResizing] = useState(false);
+
+  const MIN_WIDTH = 220;
+  const MAX_WIDTH = 450;
+  const COLLAPSED_WIDTH = 80;
+
+  useEffect(() => {
+    setIsMounted(true);
+    const role = roleFromCookie(readCookie('user_role'));
+    const department = departmentFromCookie(readCookie('user_department'));
+    const id = readCookie('employee_id');
+    setUser((current) => ({
+      ...current,
+      id,
+      role,
+      department,
+      name: role === Role.ADMIN ? 'Super Admin' : current.name,
+    }));
+  }, []);
+
+  const startResizing = useCallback((event: ReactMouseEvent) => {
+    event.preventDefault();
+    if (!isCollapsed) setIsResizing(true);
+  }, [isCollapsed]);
+
+  const stopResizing = useCallback(() => setIsResizing(false), []);
+
+  const resize = useCallback((event: MouseEvent) => {
+    if (isResizing) setSidebarWidth(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, event.clientX)));
+  }, [isResizing]);
+
+  useEffect(() => {
+    if (!isResizing) return;
+    window.addEventListener('mousemove', resize);
+    window.addEventListener('mouseup', stopResizing);
+    return () => {
+      window.removeEventListener('mousemove', resize);
+      window.removeEventListener('mouseup', stopResizing);
+    };
+  }, [isResizing, resize, stopResizing]);
+
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    router.push('/login');
+    router.refresh();
+  };
+
+  const menuItems = [
+    { name: 'Overview', path: '/dashboard/overview', icon: LayoutDashboard, roles: [Role.ADMIN, Role.MANAGER, Role.EMPLOYEE, Role.USER] },
+    { name: 'Department Center', path: '/dashboard/departments', icon: Building2, roles: [Role.ADMIN, Role.MANAGER, Role.EMPLOYEE] },
+    { name: 'Leads Management', path: '/dashboard/leads', icon: Target, roles: [Role.ADMIN, Role.MANAGER, Role.EMPLOYEE] },
+    { name: 'Marketing', path: '/dashboard/marketing', icon: Megaphone, roles: [Role.ADMIN, Role.MANAGER, Role.EMPLOYEE] },
+    { name: 'Sales Pipeline', path: '/dashboard/sales', icon: Target, roles: [Role.ADMIN, Role.MANAGER, Role.EMPLOYEE] },
+    { name: 'Finance', path: '/dashboard/finance', icon: DollarSign, roles: [Role.ADMIN, Role.MANAGER, Role.EMPLOYEE] },
+    { name: 'Operations', path: '/dashboard/operations', icon: Cog, roles: [Role.ADMIN, Role.MANAGER, Role.EMPLOYEE] },
+    { name: 'Department Tasks', path: '/dashboard/tasks', icon: ListTodo, roles: [Role.ADMIN, Role.MANAGER, Role.EMPLOYEE] },
+    { name: 'HR & Staff', path: '/dashboard/hr', icon: Users, roles: [Role.ADMIN, Role.MANAGER, Role.EMPLOYEE] },
+    { name: 'IT Projects', path: '/dashboard/projects', icon: FolderKanban, roles: [Role.ADMIN, Role.MANAGER, Role.EMPLOYEE] },
+    { name: 'Service Tickets', path: '/dashboard/tickets', icon: Ticket, roles: [Role.ADMIN, Role.MANAGER, Role.EMPLOYEE, Role.USER] },
+    { name: 'User Management', path: '/dashboard/users', icon: Users, roles: [Role.ADMIN, Role.MANAGER] },
+  ];
+
+  const visibleMenuItems = menuItems.filter((item) => item.roles.includes(user.role));
+  const roleInfo = user.role === Role.ADMIN
+    ? { label: 'Super Admin', sub: 'Full System Control', icon: Shield }
+    : user.role === Role.MANAGER
+      ? { label: `${user.department} Lead`, sub: 'Department Head', icon: Briefcase }
+      : { label: `${user.department} Employee`, sub: `${user.department} Staff`, icon: User };
+  const RoleIcon = roleInfo.icon;
+  const currentSidebarWidth = isCollapsed ? COLLAPSED_WIDTH : sidebarWidth;
+
+  return (
+    <div className="flex min-h-screen flex-col bg-slate-100 text-slate-800 antialiased lg:flex-row">
+      <header className="sticky top-0 z-40 flex items-center justify-between border-b bg-white px-4 py-3 lg:hidden">
+        <div className="flex items-center gap-3">
+          <Image src="/logo.png" alt="4Biz CRM" width={36} height={36} />
+          <b>4Biz CRM</b>
+        </div>
+        <button onClick={() => setMobileMenuOpen((open) => !open)} aria-label="Toggle navigation" className="rounded-lg p-2 hover:bg-slate-100">
+          {mobileMenuOpen ? <X /> : <Menu />}
+        </button>
+      </header>
+
+      {mobileMenuOpen && <button aria-label="Close navigation" className="fixed inset-0 z-40 bg-slate-950/40 lg:hidden" onClick={() => setMobileMenuOpen(false)} />}
+
+      <aside
+        style={isMounted && typeof window !== 'undefined' && window.innerWidth >= 1024 ? { width: `${currentSidebarWidth}px` } : undefined}
+        className={`fixed left-0 top-0 z-50 flex h-screen flex-col border-r bg-white shadow-md transition-transform lg:sticky lg:translate-x-0 ${mobileMenuOpen ? 'translate-x-0 w-72' : '-translate-x-full lg:translate-x-0'} ${isResizing ? 'select-none' : ''}`}
+      >
+        {!isCollapsed && <div onMouseDown={startResizing} className="absolute right-0 top-0 hidden h-full w-2 cursor-col-resize lg:block" />}
+        <div className="flex items-center gap-3 border-b p-5">
+          <Image src="/logo.png" alt="4Biz CRM" width={40} height={40} />
+          {!isCollapsed && <div><b className="text-lg">4Biz <span className="text-teal-600">CRM</span></b><div className="text-[10px] uppercase text-teal-700">Enterprise Suite</div></div>}
+          <button className="ml-auto hidden rounded-lg p-1 hover:bg-slate-100 lg:block" onClick={() => setIsCollapsed((value) => !value)} aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+            {isCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          </button>
+        </div>
+
+        <div className="p-4">
+          <div className="flex items-center gap-3 rounded-xl border bg-slate-50 p-3">
+            <RoleIcon className="h-5 w-5 shrink-0 text-teal-600" />
+            {!isCollapsed && <div><b className="text-xs">{roleInfo.label}</b><div className="text-[10px] text-slate-500">{roleInfo.sub}</div></div>}
+          </div>
+        </div>
+
+        <nav className="flex-1 space-y-1 overflow-y-auto p-4">
+          {visibleMenuItems.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.path || pathname.startsWith(`${item.path}/`);
+            return <Link key={item.path} href={item.path} onClick={() => setMobileMenuOpen(false)} title={isCollapsed ? item.name : undefined} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold ${isCollapsed ? 'justify-center' : ''} ${active ? 'bg-teal-600 text-white' : 'hover:bg-slate-100'}`}>
+              <Icon className="h-4 w-4 shrink-0" />{!isCollapsed && item.name}
+            </Link>;
+          })}
+        </nav>
+
+        <div className="border-t p-4">
+          <button onClick={handleLogout} className="flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold hover:bg-slate-50">
+            <LogOut className="h-4 w-4 text-rose-600" />{!isCollapsed && 'Sign Out Workspace'}
+          </button>
+        </div>
+      </aside>
+
+      <div className="min-h-screen min-w-0 flex-1">
+        <header className="sticky top-0 z-30 hidden items-center border-b bg-white px-6 py-3 lg:flex">
+          <div className="flex w-80 items-center rounded-xl bg-slate-100 px-3 py-2">
+            <Search className="mr-2 h-4 w-4 text-slate-400" />
+            <input placeholder="Search leads, departments, employees…" aria-label="Search CRM" className="w-full bg-transparent text-xs outline-none" />
+          </div>
+          <div className="ml-auto flex items-center gap-3 text-xs text-slate-500">
+            <span>{roleInfo.label}</span><Bell className="h-5 w-5" />
+          </div>
+        </header>
+        {children}
+      </div>
+    </div>
+  );
 }

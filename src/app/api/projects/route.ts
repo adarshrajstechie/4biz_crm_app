@@ -21,7 +21,12 @@ function parseDate(value: unknown): Date | null | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-function clientProject<T extends { start_date: Date; due_date: Date | null; status: ProjectStatus }>(project: T) {
+function clientProject(project: {
+  start_date: Date;
+  due_date: Date | null;
+  status: ProjectStatus;
+  [key: string]: unknown;
+}) {
   const serialized = prismaJson(project);
   return {
     ...serialized,

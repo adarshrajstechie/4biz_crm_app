@@ -4,9 +4,35 @@ import { prisma } from '@/lib/prisma';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+type PrismaDiagnostic = {
+  code?: unknown;
+  message?: unknown;
+  meta?: {
+    driverAdapterError?: {
+      code?: unknown;
+      message?: unknown;
+      cause?: { code?: unknown; message?: unknown };
+    };
+  };
+};
+
+function safeDiagnostic(error: unknown) {
+  const diagnostic = error as PrismaDiagnostic | null;
+  const adapter = diagnostic?.meta?.driverAdapterError;
+  const cause = adapter?.cause;
+  const message = String(cause?.message ?? adapter?.message ?? diagnostic?.message ?? 'Unknown database error');
+  return {
+    prismaCode: typeof diagnostic?.code === 'string' ? diagnostic.code : 'UNKNOWN',
+    adapterCode: typeof (cause?.code ?? adapter?.code) === 'string' ? String(cause?.code ?? adapter?.code) : undefined,
+    adapterMessage: message
+      .replace(/postgres(?:ql)?:\/\/[^\s]+/gi, '[database-url-redacted]')
+      .slice(0, 240),
+  };
+}
+
 export async function GET() {
   try {
-    // Use the same Prisma model-query path as the CRM APIs instead of raw SQL.
+    // Exercise the same Prisma model-query path used by CRM API handlers.
     await Promise.all([
       prisma.employees.count(),
       prisma.leads.count(),
@@ -16,10 +42,10 @@ export async function GET() {
 
     return NextResponse.json({ ok: true, database: 'connected', schema: 'ready' });
   } catch (error) {
-    const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'UNKNOWN';
-    console.error('CRM database health check failed', { code });
+    const diagnostic = safeDiagnostic(error);
+    console.error('CRM database health check failed', diagnostic);
     return NextResponse.json(
-      { ok: false, database: 'unavailable', schema: 'unknown', code },
+      { ok: false, database: 'unavailable', schema: 'unknown', code: diagnostic.prismaCode },
       { status: 503 },
     );
   }

@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 
 export const runtime = 'nodejs';
@@ -30,9 +30,10 @@ function safeDiagnostic(error: unknown) {
   };
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const diagnosticMode = request.nextUrl.searchParams.get('diagnostic') === '1';
+
   try {
-    // Exercise the same Prisma model-query path used by CRM API handlers.
     await Promise.all([
       prisma.employees.count(),
       prisma.leads.count(),
@@ -45,8 +46,13 @@ export async function GET() {
     const diagnostic = safeDiagnostic(error);
     console.error('CRM database health check failed', diagnostic);
     return NextResponse.json(
-      { ok: false, database: 'unavailable', schema: 'unknown', code: diagnostic.prismaCode },
-      { status: 503 },
+      {
+        ok: false,
+        database: 'unavailable',
+        schema: 'unknown',
+        ...(diagnosticMode ? { diagnostic } : { code: diagnostic.prismaCode }),
+      },
+      { status: diagnosticMode ? 200 : 503 },
     );
   }
 }

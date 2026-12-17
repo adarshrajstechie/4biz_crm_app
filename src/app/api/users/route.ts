@@ -3,6 +3,7 @@ import type { DepartmentType, EmployeeRole, EmployeeStatus, Prisma, UserRole } f
 import { getAuthContext, isDepartmentHead } from '@/lib/department-auth';
 import { hashPassword } from '@/lib/password';
 import { prisma } from '@/lib/prisma';
+import { databaseWriteErrorMessage } from '@/lib/database-error';
 
 const publicFields = {
   id: true,
@@ -133,8 +134,8 @@ export async function POST(request: Request) {
   const status = parseStatus(body.status);
   if (!status) return jsonError('Choose a valid account status.');
 
-  const { hash, salt } = await hashPassword(password);
   try {
+    const { hash, salt } = await hashPassword(password);
     const data = await prisma.employees.create({
       data: {
         first_name: firstName,
@@ -163,7 +164,7 @@ export async function POST(request: Request) {
       return jsonError('An account with this email address already exists.', 409);
     }
     console.error('Unable to create CRM user', error);
-    return jsonError('Unable to create user. Check the account details and try again.', 400);
+    return jsonError(databaseWriteErrorMessage(error, 'Unable to create user. Check the account details and try again.'), 400);
   }
 }
 

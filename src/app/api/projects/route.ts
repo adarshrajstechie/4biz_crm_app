@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { Prisma, ProjectStatus } from '@prisma/client';
 import { getAuthContext, isDepartmentHead } from '@/lib/department-auth';
 import { prisma } from '@/lib/prisma';
+import { databaseWriteErrorMessage } from '@/lib/database-error';
 import { prismaJson } from '@/lib/prisma-json';
 
 const projectStatuses: Record<string, ProjectStatus> = {
@@ -113,7 +114,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ data: clientProject(data) }, { status: 201 });
   } catch (error) {
     console.error('Unable to create project', error);
-    return errorResponse('Unable to create project. Check the project details and try again.');
+    return errorResponse(databaseWriteErrorMessage(error, 'Unable to create project. Check the project details and try again.'));
   }
 }
 

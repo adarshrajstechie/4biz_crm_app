@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { Prisma, TicketPriority, TicketStatus } from '@prisma/client';
 import { getAuthContext, isDepartmentHead } from '@/lib/department-auth';
 import { prisma } from '@/lib/prisma';
+import { databaseWriteErrorMessage } from '@/lib/database-error';
 
 const priorities: TicketPriority[] = ['Low', 'Medium', 'High', 'Urgent'];
 const statuses: Record<string, TicketStatus> = {
@@ -73,6 +74,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ data }, { status: 201 });
   } catch (error) {
     console.error('Unable to create service ticket', error);
-    return errorResponse('Unable to create service ticket. Check the ticket details and try again.');
+    return errorResponse(databaseWriteErrorMessage(error, 'Unable to create service ticket. Check the ticket details and try again.'));
   }
 }

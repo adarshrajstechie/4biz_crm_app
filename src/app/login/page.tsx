@@ -63,9 +63,14 @@ export default function LoginPage() {
       {/* Header / Navigation Bar */}
       <header className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="bg-gradient-to-br from-[#1b4e4c] to-[#0c2827] text-[#a9c0ff] p-2.5 rounded-xl border border-[#7896ef]/40 shadow-lg shadow-[#1f306e]/50">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
+          <Image
+            src="/logo.png"
+            alt="4Biz IT CRM logo"
+            width={44}
+            height={44}
+            priority
+            className="h-11 w-11 rounded-xl border border-[#7896ef]/40 bg-white p-1.5 object-contain shadow-lg shadow-[#1f306e]/50"
+          />
           <span className="font-extrabold text-xl sm:text-2xl text-white tracking-tight">
             4Biz <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#83a5ff] to-[#c5d5ff]">IT CRM</span>
           </span>
